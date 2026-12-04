@@ -37,6 +37,8 @@ These apply in GUIs such as Neovide and Neovim-Qt.
 | `font_family` | `"UbuntuMono Nerd Font"` | The GUI font |
 | `font_size` | `22` | The GUI font size |
 
+In Neovide, all animations are off. The cursor, scrolling, windows, and the progress bar jump straight to their new position, the cursor blinks without fading, and there are no cursor particles. To turn one back on, set its `vim.g.neovide_*` variable after `require("neo.graphical").setup()` runs.
+
 ## `projects`
 
 | Option | Default | Description |

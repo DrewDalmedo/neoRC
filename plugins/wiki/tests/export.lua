@@ -103,7 +103,7 @@ return function(t)
 
     -- pandoc's arguments
     t.eq("for a web page", export.args("html", "/out/a.html", "A: b", nil),
-        { "pandoc", "--from=gfm", "--output=/out/a.html", "--to=html5", "--standalone",
+        { "pandoc", "--from=gfm+hard_line_breaks", "--output=/out/a.html", "--to=html5", "--standalone",
             "--metadata=pagetitle:A: b", "--embed-resources" })
     export.pandoc_version = function() return { 2, 18, 0 } end
     t.eq("an older pandoc's name for it", export.args("html", "o", "T")[7], "--self-contained")
@@ -115,12 +115,12 @@ return function(t)
     t.ok("both templates are there", H.exists(templates .. "/wiki.typ") and H.exists(templates .. "/wiki.tex"))
     t.eq("for a PDF", export.args("pdf", "/out/a.pdf", "A", "typst", nil, false,
             { header = "Wiki: a.md", date = "2026-12-14" }),
-        { "pandoc", "--from=gfm+raw_attribute", "--output=/out/a.pdf", "--pdf-engine=typst",
+        { "pandoc", "--from=gfm+hard_line_breaks+raw_attribute", "--output=/out/a.pdf", "--pdf-engine=typst",
             "--variable=colorlinks:true", "--template=" .. templates .. "/wiki.typ",
             "--metadata=wiki-header:Wiki: a.md", "--metadata=wiki-date:2026-12-14" })
     t.eq("for the PDF of every page", export.args("pdf", "/out/wiki.pdf", nil, "xelatex", nil, true,
             { header = "Front", date = "2026-12-14", title = "Front", subtitle = "3 pages" }),
-        { "pandoc", "--from=gfm+raw_attribute+attributes", "--output=/out/wiki.pdf", "--pdf-engine=xelatex",
+        { "pandoc", "--from=gfm+hard_line_breaks+raw_attribute+attributes", "--output=/out/wiki.pdf", "--pdf-engine=xelatex",
             "--variable=colorlinks:true", "--template=" .. templates .. "/wiki.tex",
             "--metadata=wiki-header:Front", "--metadata=wiki-date:2026-12-14", "--metadata=wiki-title:Front",
             "--metadata=wiki-subtitle:3 pages", "--toc", "--toc-depth=3" })
@@ -129,7 +129,7 @@ return function(t)
         { "/my/own.typ", "/my/own.typ" })
     export.template = nil
     t.eq("an engine without a template gets none", export.args("pdf", "o.pdf", "A", "weasyprint"),
-        { "pandoc", "--from=gfm+raw_attribute", "--output=o.pdf", "--pdf-engine=weasyprint", "--variable=colorlinks:true" })
+        { "pandoc", "--from=gfm+hard_line_breaks+raw_attribute", "--output=o.pdf", "--pdf-engine=weasyprint", "--variable=colorlinks:true" })
 
     -- every page as one document
     -- the tree the one document is ordered by
@@ -342,6 +342,36 @@ return function(t)
         else
             io.stdout:write("skip the LaTeX template: neither xelatex nor pdflatex is on PATH\n")
         end
+
+        -- lines one under the other stay so
+        H.write(w .. "/lines.md", { "# Lines", "first words", "[one](notes.md)", "[two](index.md)", "", "- [three](notes.md)", "- [four](index.md)" })
+        vim.cmd("edit " .. vim.fn.fnameescape(w .. "/lines.md"))
+        result = wait("")
+        local page = raw(out .. "/lines.html") or ""
+        t.ok("a line break in a page is one in the web page",
+            page:find('first words<br />\n<a href="notes.html">one</a><br />\n<a href="index.html">two</a>', 1, true))
+        local function stacked(words)
+            local rows = vim.split(words, "\n", { trimempty = true })
+            local at = {}
+            for i, row in ipairs(rows) do
+                for _, word in ipairs({ "first words", "one", "two", "three", "four" }) do
+                    if vim.trim(row):gsub("^[^%w]+", "") == word then at[#at + 1] = word .. "@" .. i end
+                end
+            end
+            return #at == 5 and at or { words }
+        end
+        for _, engine in ipairs({ "typst", latex or false }) do
+            if engine and export.executable(engine) and vim.fn.executable("pdftotext") == 1
+                and (engine ~= "typst" or export.pdf_engine() == "typst") then
+                export.engine = engine
+                result = wait("pdf")
+                export.engine = nil
+                local words = vim.fn.system({ "pdftotext", "-layout", out .. "/lines.pdf", "-" })
+                t.eq("and in the PDF by " .. engine .. ": each link on a line of its own", #stacked(words), 5)
+            end
+        end
+        vim.cmd("bwipeout!")
+        vim.fn.delete(w .. "/lines.md")
 
         -- a failure is reported, with what pandoc said
         export.engine = vim.v.progpath

@@ -153,6 +153,8 @@ The pages are ordered as a tree built from their links:
 
 The table of contents shows the tree. To do that, a page's headings move down a level under the index and two levels below that.
 
+A line break in a page is a line break in the export, so lines of links stay one under the other. A paragraph you wrapped by hand breaks at the same places.
+
 A page open in a buffer is exported as the buffer has it, saved or not. pandoc runs in the background, and the wiki tells you when it's done.
 
 Exporting never deletes anything. If you rename a page, its old export stays until you remove it.

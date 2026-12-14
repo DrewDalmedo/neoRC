@@ -29,6 +29,10 @@
 -- own, and the table of contents before them shows the tree. Links
 -- between pages become links within the document (see M.combine).
 --
+-- A line break in a page is a line break in the export, as it is on the
+-- screen: lines of links one under the other stay one under the other.
+-- (Markdown itself would run them together into one paragraph.)
+--
 -- A PDF is laid out by a template of the wiki's own: templates/wiki.typ
 -- for Typst and templates/wiki.tex for the LaTeX engines, made to look
 -- alike. The page's place in the wiki and the day are at the top of each
@@ -393,11 +397,11 @@ end
 --- combined is for the one document of every page. about is what the
 --- PDF's template is told: { header, date, title, subtitle }.
 function M.args(format, out, title, engine, extra, combined, about)
-    local args = { "pandoc", "--from=gfm", "--output=" .. out }
+    local args = { "pandoc", "--from=gfm+hard_line_breaks", "--output=" .. out }
     if format == "pdf" then
         -- raw_attribute for the blocks only one engine reads; attributes
         -- for the ids M.combine gives headings
-        args[2] = combined and "--from=gfm+raw_attribute+attributes" or "--from=gfm+raw_attribute"
+        args[2] = args[2] .. (combined and "+raw_attribute+attributes" or "+raw_attribute")
         vim.list_extend(args, { "--pdf-engine=" .. engine, "--variable=colorlinks:true" })
         local template = M.template_for(engine)
         if template then

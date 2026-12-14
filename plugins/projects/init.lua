@@ -308,8 +308,24 @@ local function build_items(entries)
     return items
 end
 
+-- fn(path) returns text to show after a project's name (the claude
+-- plugin: its agent's state), or nil for none.
+local marker = nil
+function M.set_marker(fn)
+    marker = fn
+end
+
 function M.items()
-    return build_items(tracked_entries())
+    local items = build_items(tracked_entries())
+    if marker then
+        for _, item in ipairs(items) do
+            local ok, mark = pcall(marker, item.path)
+            if ok and type(mark) == "string" and mark ~= "" then
+                item.display = item.display .. "  " .. mark
+            end
+        end
+    end
+    return items
 end
 
 -- Picker items for tracked entries themselves rather than the projects in

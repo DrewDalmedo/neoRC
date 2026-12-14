@@ -27,6 +27,9 @@ M.defaults = {
     -- Let Claude ask this Neovim about open files, diagnostics, the
     -- language server and quickfix (see mcp.lua). false turns it off.
     tools = true,
+    -- Where the list of agents is kept between Neovims (see registry.lua).
+    -- nil: neo/claude.json in Neovim's data directory.
+    agents_file = nil,
 }
 
 M.options = nil
@@ -87,6 +90,8 @@ function M.setup(opts)
         merged.cmd = { expand(merged.cmd) }
     end
     merged.prompts = vim.fs.normalize(merged.prompts or vim.fs.joinpath(vim.fn.stdpath("config"), "prompts"))
+    merged.agents_file = vim.fs.normalize(merged.agents_file
+        or vim.fs.joinpath(vim.fn.stdpath("data"), "neo", "claude.json"))
     check(merged)
     M.options = merged
     return merged

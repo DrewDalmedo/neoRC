@@ -275,7 +275,7 @@ local function cancel_or_interrupt(session)
         vim.notify("claude: the prompt will be sent as a new one")
         vim.cmd("redrawstatus!")
     else
-        claude().interrupt()
+        claude().interrupt(session)
     end
 end
 
@@ -297,16 +297,17 @@ local function transcript_keys(session)
     return {
         { "<Tab>", function() toggle(session) end, desc = "Expand or collapse a tool call or thinking" },
         { "<CR>", function() open_file(session) end, desc = "Open the tool call's file" },
-        { "a", function() claude().answer("allow", pending_tool(session)) end, desc = "Allow the tool call" },
-        { "A", function() claude().answer("always", pending_tool(session)) end, desc = "Allow, and don't ask again" },
-        { "d", function() claude().answer("deny", pending_tool(session)) end, desc = "Deny the tool call" },
+        { "a", function() claude().answer("allow", pending_tool(session), session) end, desc = "Allow the tool call" },
+        { "A", function() claude().answer("always", pending_tool(session), session) end, desc = "Allow, and don't ask again" },
+        { "d", function() claude().answer("deny", pending_tool(session), session) end, desc = "Deny the tool call" },
+        { "D", function() claude().answer("reason", pending_tool(session), session) end, desc = "Deny, and say why" },
         { "i", function() M.show(session) end, desc = "Go to the prompt" },
         { "r", function() resend(session) end, desc = "Send the prompt under the cursor again, from where it was" },
         { "e", function() edit_again(session) end, desc = "Edit the prompt under the cursor and send it from where it was" },
         { "<C-a>", function() claude().pick_context() end, desc = "Add context or a prompt file" },
         { "]]", function() jump(session, true) end, desc = "Next prompt" },
         { "[[", function() jump(session, false) end, desc = "Previous prompt" },
-        { "<C-c>", function() claude().interrupt() end, desc = "Interrupt Claude" },
+        { "<C-c>", function() claude().interrupt(session) end, desc = "Interrupt Claude" },
         { "q", function() M.close(session) end, desc = "Close" },
         { "g?", function(view) view:help() end, desc = "Show these keys" },
     }
@@ -401,6 +402,19 @@ end
 function M.show(session)
     local options = require("neo.plugins.claude.config").get()
     ensure_views(session)
+
+    -- Another agent's windows in this tab page are taken over, so there
+    -- is one transcript and one prompt on screen, not a pair per agent.
+    for _, other in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        local bar = bars[vim.api.nvim_win_get_buf(other)]
+        if bar and bar.session ~= session then
+            vim.api.nvim_win_set_buf(other, bar.kind == "prompt" and session.input.buf or session.view.buf)
+        end
+    end
+    if session.unread then
+        session.unread = nil
+        require("neo.plugins.claude.registry").touch()
+    end
 
     local win = tab_win(session.view.buf)
     if not win then

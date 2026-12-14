@@ -97,6 +97,7 @@ function t.child(fn)
             _G.claude = require("neo.plugins.claude")
             claude.setup(vim.tbl_extend("force", {
                 cmd = { progpath, "--headless", "--clean", "-l", fake },
+                agents_file = dir .. "/.agents.json",
             }, opts or {}))
         ]], dir, vim.v.progpath, vim.fn.fnamemodify(here .. "/tests/fake/claude.lua", ":p"), opts or {})
     end

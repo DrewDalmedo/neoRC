@@ -19,6 +19,8 @@
 --   :Claude context    pick a source, or a prompt file, from a list
 --   :Claude prompt [name]   put a prompt file in the prompt
 --   :Claude allow | always | deny    answer the waiting tool call
+--   :Claude agents     every agent, with its state; pick one to open it
+--   :Claude queue      every waiting tool call, across agents
 --   :Claude changes    the last turn's changed hunks, in quickfix
 --   :[range]Claude review [ref|file]   ask for findings as diagnostics
 --   :Claude findings [clear]   reopen the findings, or remove them
@@ -27,14 +29,12 @@ local config = require("neo.plugins.claude.config")
 local context = require("neo.plugins.claude.context")
 local prompts = require("neo.plugins.claude.prompts")
 local results = require("neo.plugins.claude.results")
-local Session = require("neo.plugins.claude.session")
+local registry = require("neo.plugins.claude.registry")
 local ui = require("neo.plugins.claude.ui")
 
 local M = {}
 
 local MODES = { "default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions" }
-
-local sessions = {}
 
 local function notify(message, level)
     vim.notify("claude: " .. message, level or vim.log.levels.INFO)
@@ -46,13 +46,7 @@ end
 
 --- The session of the working directory, made the first time.
 function M.session()
-    local dir = cwd()
-    local session = sessions[dir]
-    if not session then
-        session = Session.new({ cwd = dir })
-        sessions[dir] = session
-    end
-    return session
+    return registry.main(cwd()).session
 end
 
 -- Picks up files Claude just rewrote, as Keel does after git. Buffers with
@@ -85,7 +79,7 @@ local function start(session)
     local mcp_file, allowed
     if options.tools then
         local mcp = require("neo.plugins.claude.mcp")
-        mcp_file = mcp.config_file(session.cwd, { root = session.cwd })
+        mcp_file = mcp.config_file(session.agent.id, { root = session.cwd })
         allowed = mcp_file and mcp.allowed() or nil
     end
     local proc, err
@@ -106,6 +100,7 @@ local function start(session)
             session:handle(msg)
             if msg.type == "user" or msg.type == "result" then reload_buffers() end
             if msg.type == "result" then
+                if not ui.visible(session) then session.unread = true end
                 local count = results.set_changes(session)
                 if count > 0 then
                     session:notice(("%d change%s in quickfix (:Claude changes)"):format(count, count == 1 and "" or "s"))
@@ -116,13 +111,16 @@ local function start(session)
                 notify(tool.name .. " needs permission (:Claude to answer)", vim.log.levels.WARN)
             end
             ui.refresh(session)
+            registry.touch()
         end,
         on_exit = function(code, stderr)
             if session.proc ~= proc then return end
             session.proc = nil
             session.out = nil
             session:exited(code, stderr)
+            session.failed = code ~= 0 or nil
             ui.refresh(session)
+            registry.touch()
         end,
     })
     if not proc then
@@ -130,6 +128,7 @@ local function start(session)
         return false
     end
     session.proc = proc
+    session.failed = nil
     session.continue = nil
     session.resume_at = nil
     session.out = proc.send
@@ -147,6 +146,7 @@ function M.send(text, session)
     end
     session:prompt(text)
     ui.refresh(session)
+    registry.touch()
     return true
 end
 
@@ -200,8 +200,19 @@ function M.answer(how, tool, session)
         ask_questions(session, tool)
         return
     end
+    if how == "reason" then
+        vim.ui.input({ prompt = "Deny " .. tool.name .. " because: " }, function(reason)
+            -- (cancelling leaves it waiting)
+            if reason == nil then return end
+            session:answer(tool, "deny", vim.trim(reason) ~= "" and reason or nil)
+            ui.refresh(session)
+            registry.touch()
+        end)
+        return
+    end
     session:answer(tool, how)
     ui.refresh(session)
+    registry.touch()
 end
 
 --- Sends text (default: the prompt's own) from where the earlier prompt
@@ -260,6 +271,7 @@ function M.new(opts)
     local session = M.session()
     stop(session)
     session:reset()
+    registry.touch()
     if opts and opts.continue then
         session.continue = true
         session:notice("Continuing this directory's last conversation.")
@@ -270,7 +282,84 @@ end
 --- Called when the transcript's buffer is wiped.
 function M.forget(session)
     stop(session)
-    if sessions[session.cwd] == session then sessions[session.cwd] = nil end
+    local agent = session.agent
+    if agent and registry.get(agent.id) == agent then
+        -- (it stays in the saved list, to pick up later)
+        registry.remove(agent.id, true)
+    end
+end
+
+--- Shows an agent's transcript and prompt. entry: an agent, or one from
+--- an earlier Neovim as registry.list() gives it, which is picked up
+--- where it left off.
+function M.open_agent(entry)
+    local agent = entry
+    if entry.saved then
+        agent = registry.get(entry.id) or registry.add({
+            id = entry.id, dir = entry.dir, name = entry.name, task = entry.task,
+            worktree = entry.worktree, branch = entry.branch,
+            session_id = entry.session_id, main = entry.id == entry.dir,
+        })
+        if entry.session_id and #agent.session.blocks == 0 then
+            agent.session:notice("Your next prompt picks up where this agent left off. Its earlier messages aren't shown.")
+        end
+    end
+    ui.show(agent.session)
+    return agent
+end
+
+local function short(path)
+    return vim.fn.fnamemodify(path, ":~")
+end
+
+--- The agents picker's items.
+function M.agent_items()
+    local list = registry.list()
+    local width = 0
+    for _, agent in ipairs(list) do
+        width = math.max(width, vim.fn.strdisplaywidth(agent.name or ""))
+    end
+    local items = {}
+    for _, agent in ipairs(list) do
+        local state = agent.saved and "stopped" or registry.state(agent)
+        local name = agent.name or vim.fs.basename(agent.dir)
+        items[#items + 1] = {
+            display = ("%-9s  %s%s  %s%s"):format(state, name, (" "):rep(width - vim.fn.strdisplaywidth(name)),
+                short(agent.worktree or agent.dir), agent.task and ("  " .. agent.task) or ""),
+            agent = agent,
+        }
+    end
+    return items
+end
+
+--- Lists every agent with its state. <CR> opens one; <C-x> forgets one
+--- that isn't running.
+function M.agents()
+    local items = M.agent_items()
+    if #items == 0 then
+        notify("there are no agents yet: send a prompt to start one")
+        return
+    end
+    require("neo.plugins.picker").open({
+        title = " Claude agents ",
+        items = items,
+        footer = " <CR> open · <C-x> forget ",
+        on_select = function(item) M.open_agent(item.agent) end,
+        keys = {
+            ["<C-x>"] = function(p)
+                local item = p:selection()
+                if not item then return end
+                local agent = item.agent
+                if not agent.saved and agent.session.proc then
+                    notify("that agent is running: stop it first", vim.log.levels.WARN)
+                    return
+                end
+                p:close()
+                registry.remove(agent.id)
+                vim.schedule(M.agents)
+            end,
+        },
+    })
 end
 
 function M.set_mode(mode)
@@ -426,6 +515,8 @@ local COMMANDS = {
     allow = function() M.answer("allow") end,
     always = function() M.answer("always") end,
     deny = function() M.answer("deny") end,
+    agents = function() M.agents() end,
+    queue = function() require("neo.plugins.claude.queue").open() end,
     changes = function() results.show_changes(M.session()) end,
     review = function(args, cmd)
         local name = vim.api.nvim_buf_get_name(0)
@@ -473,8 +564,32 @@ end
 function M.setup(opts)
     local ok, err = pcall(config.setup, opts)
     if not ok then notify(tostring(err):gsub("^claude: ", ""), vim.log.levels.ERROR) end
+    registry.reset()
     ui.setup()
     results.setup()
+    require("neo.plugins.claude.queue").setup()
+    -- "2 need you" on every window's statusline, and each project's
+    -- agent's state in the Projects picker.
+    local has_statusline, statusline = pcall(require, "neo.plugins.picker.statusline")
+    if has_statusline and statusline.set_noter then
+        statusline.set_noter(function()
+            local n = registry.count("needs you")
+            return n > 0 and (n == 1 and "1 needs you" or (n .. " need you")) or nil
+        end)
+    end
+    local has_projects, projects = pcall(require, "neo.plugins.projects")
+    if has_projects and projects.set_marker then
+        projects.set_marker(function(path)
+            local agent = registry.get(vim.fs.normalize(path))
+            local state = agent and registry.state(agent)
+            return state and state ~= "idle" and ("[" .. state .. "]") or nil
+        end)
+    end
+    vim.api.nvim_create_autocmd("User", {
+        group = vim.api.nvim_create_augroup("neo.claude", { clear = true }),
+        pattern = "ClaudeAgents",
+        callback = function() vim.cmd("redrawstatus!") end,
+    })
     vim.api.nvim_create_user_command("Claude", function(cmd)
         local name = cmd.fargs[1] or "toggle"
         local run = COMMANDS[name]

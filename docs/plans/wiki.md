@@ -18,13 +18,13 @@ Only markdown: `.md` files, standard `[text](target.md)` links, filetype `markdo
 | Projects | `projects.items()` | The list of projects. Each item has `tag`, `name`, `path`, and `file` for a file entry. It reads the tracked set and scans the directories afresh on every call, so the wiki never caches it and never needs to hear about tracking changes |
 | Projects | `projects.resolve(path)` | Resolves a `dir` you set the way a `dirs` entry is resolved: a bare name is relative to home. The default isn't resolved this way, since it is already absolute |
 | Projects | new `projects.find(dir)` | The only change to an existing plugin's API. See below |
-| Picker | `picker.open`, `picker.util.open_file` | Page finding and grep, in phase 4 |
+| Picker | `picker.open`, `picker.util.open_file` | Page finding and grep, in phase 3 |
 | Scope | `files.scan_async`, `grep.run` | Both already take a `cwd`, so the wiki can point them at its own directory without changing them |
-| Malleable | `malleable.confirm` only | Wiki pages are real files in ordinary buffers, so they aren't malleable views. The confirm float is used for a rename in phase 5 |
-| Harbor | `sync.after` | Phase 5 adds an optional hook there, the same way it already calls `anchor.store.rename` behind a `pcall(require, ...)` |
+| Malleable | `malleable.confirm` only | Wiki pages are real files in ordinary buffers, so they aren't malleable views. The confirm float is used for a rename in phase 4 |
+| Harbor | `sync.after` | Phase 4 adds an optional hook there, the same way it already calls `anchor.store.rename` behind a `pcall(require, ...)` |
 | `overrides.lua` | a `wiki` section | Read the way `lc/config.lua` reads its section: a missing file is fine, a broken one is reported |
 
-`projects.name(dir)` already finds the project at a working directory, by real path, but returns only its name. The wiki needs the tag as well, so phase 2 adds `projects.find(dir)` returning the whole item, and `projects.name` becomes `find(dir).name`. The behaviour of `name` and its tests don't change.
+`projects.name(dir)` already finds the project at a working directory, by real path, but returns only its name. The wiki needs the tag as well, so phase 1 adds `projects.find(dir)` returning the whole item, and `projects.name` becomes `find(dir).name`. The behaviour of `name` and its tests don't change.
 
 A project switch (`projects.switch`) saves modified file buffers and then deletes every buffer. Wiki pages are plain files, so they are saved like any other and nothing in the wiki needs to take part in the switch.
 
@@ -211,7 +211,7 @@ What follows from that:
 
 - **It isn't somewhere you'd think to back up.** The data directory is outside the config, usually outside dotfile repositories, and on Windows outside the folders that roam or sync. Nothing copies the wiki anywhere unless you arrange it.
 - **Its neighbours are disposable and it isn't.** Everything else this config keeps in `stdpath("data")/neo/` can be lost and rebuilt, and deleting the data directory is a common way to reset Neovim. Doing that now deletes the notes too. The docs page has to say so plainly.
-- **The directory is awkward to reach from outside Neovim.** It is hidden on Linux and macOS and deep in `AppData` on Windows. Phase 6 documents the path per platform, and `:Wiki dir` prints it. That subcommand is new with this change.
+- **The directory is awkward to reach from outside Neovim.** It is hidden on Linux and macOS and deep in `AppData` on Windows. Phase 5 documents the path per platform, and `:Wiki dir` prints it. That subcommand is new with this change.
 - **Syncing between machines is opt-in.** The tag-and-name layout still makes one wiki work on several machines, but only once you put it somewhere shared: set `dir` to a synced folder, or make the default directory a Git repository.
 - **Using Keel and Scope on it.** Tracking the wiki as a single project (`{ "<path>", single = true, name = "Wiki" }` in `projects.dirs`) lets you switch into it and use Keel there. The plugin doesn't do this for you.
 - **Moving it later.** Changing `dir` doesn't move existing pages. The plugin never copies or deletes the old directory, so you move it yourself.

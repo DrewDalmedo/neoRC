@@ -97,6 +97,7 @@ Compilers, language standards, and the workspace are lcclone's own settings, in 
 | `split` | `"botright vsplit"` | How the transcript window opens |
 | `prompt_height` | `8` | The height of the prompt window |
 | `prompts` | `prompts/` in Neovim's config directory | Where your prompt files for every project live |
+| `tools` | `true` | Give Claude the [editor tools](plugins/claude.md#editor-tools). `false` starts it without them |
 | `anchors` | `false` | Start each conversation's first prompt with the project's anchored files |
 
 See [Claude](plugins/claude.md).

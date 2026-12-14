@@ -82,9 +82,17 @@ local function start(session)
         notify(("%s isn't installed, or isn't on PATH"):format(options.cmd[1]), vim.log.levels.ERROR)
         return false
     end
+    local mcp_file, allowed
+    if options.tools then
+        local mcp = require("neo.plugins.claude.mcp")
+        mcp_file = mcp.config_file(session.cwd, { root = session.cwd })
+        allowed = mcp_file and mcp.allowed() or nil
+    end
     local proc, err
     proc, err = client.start({
         argv = client.argv(options, {
+            mcp = mcp_file,
+            allowed = allowed,
             resume = session.id,
             at = session.id and session.resume_at or nil,
             continue = session.continue,

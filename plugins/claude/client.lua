@@ -52,6 +52,12 @@ function M.argv(options, session)
     session = session or {}
     local argv = resolve(options.cmd)
     vim.list_extend(argv, BASE)
+    if session.mcp then
+        vim.list_extend(argv, { "--mcp-config", session.mcp })
+        if session.allowed and #session.allowed > 0 then
+            vim.list_extend(argv, { "--allowedTools", table.concat(session.allowed, ",") })
+        end
+    end
     if options.model then
         vim.list_extend(argv, { "--model", options.model })
     end

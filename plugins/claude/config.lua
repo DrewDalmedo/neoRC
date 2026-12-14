@@ -24,6 +24,9 @@ M.defaults = {
     -- Start every conversation with the project's anchored files, as
     -- paths at the top of its first prompt.
     anchors = false,
+    -- Let Claude ask this Neovim about open files, diagnostics, the
+    -- language server and quickfix (see mcp.lua). false turns it off.
+    tools = true,
 }
 
 M.options = nil
@@ -63,6 +66,7 @@ local function check(opts)
             "prompt_height: a number")
         assert(type(opts.prompts) == "string", "prompts: a directory")
         assert(type(opts.anchors) == "boolean", "anchors: true or false")
+        assert(type(opts.tools) == "boolean", "tools: true or false")
     end)
     if not ok then
         error("claude: bad option " .. tostring(err):gsub("^.-:%d+: ", ""), 0)

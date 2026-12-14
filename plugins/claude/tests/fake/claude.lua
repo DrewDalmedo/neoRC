@@ -125,6 +125,12 @@ while true do
             io.stderr:write("boom\n")
             io.stderr:flush()
             os.exit(3)
+        elseif text:find("mcpfile", 1, true) then
+            local path = argv:match("%-%-mcp%-config (%S+)")
+            local f = path and io.open(path, "r")
+            say(f and f:read("*a") or "no mcp config")
+            if f then f:close() end
+            result()
         elseif text:find("argv", 1, true) then
             say(argv)
             result()

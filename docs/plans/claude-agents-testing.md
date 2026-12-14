@@ -58,3 +58,37 @@ Not checked:
 - A review on a large diff: how long it takes and what it costs.
 - Forking does not undo file edits made after the prompt. Rewinding files is phase 7's checkpoint.
 - A fork after `:Claude continue`: the first prompt has nothing known before it, so `r` on it starts a new conversation.
+
+## Phase 3: editor tools, read-only
+
+Built: `mcp.lua` (the five reading tools), `mcp/shim.lua` (the MCP server Claude starts), the `tools` option. Docs: [Editor tools](../plugins/claude.md#editor-tools).
+
+Checked against the real CLI (2.1.346):
+
+- Claude Code connected to the `neovim` server, called `buffers` and `buffer` without asking, and answered with a line that existed only as an unsaved edit in the buffer.
+- Cost, on the smallest model, for the prompt "Reply with only the word: hi", first turn of a new conversation:
+
+  | | Tokens in the request | Cost |
+  |---|---|---|
+  | Tools on | 30,861 | $0.0032 |
+  | Tools off | 30,807 | $0.0028 |
+
+  So the five tools added about 50 tokens a turn here. That is small because this CLI version sends only the names of MCP tools up front and looks up a tool's description when it wants one (the transcript showed a `ToolSearch` call before the first `Neovim` call). On a CLI or setting without that, expect roughly 450 tokens a turn, the size of the five descriptions.
+- The second turn of each run cost more than the first with tools on or off alike, so the run-to-run difference in cost is larger than the tools' share. The token counts are the number to trust.
+
+Try, on your C and PIC32 code:
+
+1. With a file open that has a compiler error, ask "fix the error I'm looking at". Check the transcript shows `Neovim buffers` or `Neovim diagnostics` rather than Claude asking you which file.
+2. Put the cursor on a function and ask "what calls this?". Check it uses `Neovim lsp` with `references`, and compare the answer with and without `tools = false`.
+3. Make an unsaved edit, then ask about that file. Claude should see the edit.
+4. Watch the cost line under each turn with `tools` on and off for the same prompt.
+
+Decide: whether the tools stay on by default (choice 14 said on, pending this measurement, and the measurement supports it).
+
+Differs from the plan: nothing in shape. The shim's environment variables are `NEO_CLAUDE_SERVER` and `NEO_CLAUDE_AGENT`.
+
+Not checked:
+
+- A real language server. The `lsp` tool is tested against a small stand-in server, so clangd's answers on your code are the real test. A server that answers slowly holds your Neovim for up to three seconds per call.
+- Windows: the shim connects to a named pipe there, which is the same call but has never run.
+- Whether Claude chooses these tools unprompted on real work, or needs a nudge in `CLAUDE.md`.

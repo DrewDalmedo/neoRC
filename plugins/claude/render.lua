@@ -142,7 +142,9 @@ local function tool_lines(session, tool, add)
     if pending then group = "ClaudeAsk" elseif tool.is_error then group = "ClaudeError" end
     -- The marker, the name, what it's about, and its state, each its own
     -- colour (the summary keeps the text's).
-    local head = marker .. " " .. tool.name
+    -- (an MCP tool is mcp__server__tool: this Neovim's read as "Neovim x")
+    local name = tool.name:gsub("^mcp__neovim__", "Neovim "):gsub("^mcp__(.-)__", "%1 ")
+    local head = marker .. " " .. name
     local body = head .. (summary ~= "" and ("  " .. summary) or "")
     local parts = { { "ClaudeDim", 0, #marker }, { group, #marker + 1, #head } }
     if note ~= "" then

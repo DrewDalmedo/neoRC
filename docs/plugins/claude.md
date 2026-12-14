@@ -144,6 +144,24 @@ Put the cursor on one of your prompts in the transcript.
 
 Either way the conversation goes on from just before that prompt, as a new conversation: what came after it leaves the transcript. The original is still on disk under its own session id, but there is no picker for old sessions yet. Files Claude changed after that prompt are not put back.
 
+## Editor tools
+
+Claude can ask your Neovim questions while it works, through an MCP server the plugin gives it, called `neovim`. In the transcript these calls read as `Neovim buffers`, `Neovim lsp`, and so on.
+
+| Tool | What Claude gets |
+|---|---|
+| `buffers` | The open files, which have unsaved changes, and the file and line you're on |
+| `buffer` | A file's text as the buffer has it, unsaved changes included |
+| `diagnostics` | One open file's diagnostics, or every open file's |
+| `lsp` | From the language server: definition, references, or hover at a position, or a file's symbols |
+| `quickfix` | The quickfix list |
+
+All five only read, so Claude calls them without asking. They report file buffers only: never a transcript, a prompt, a terminal, or another view. `diagnostics` and `lsp` know only the files open in Neovim.
+
+So you can say "fix the error I'm looking at" or "what calls this function" without pasting anything. The `tools` option turns the server off.
+
+The server is a second, short-lived Neovim that Claude Code starts and that passes each call back to yours. Nothing listens on the network.
+
 ## Permissions
 
 A tool call that needs your permission waits in the transcript, opened to show what it would do: the command, or the lines an edit removes and adds. Nothing runs until you answer. If the transcript isn't on screen, a notification tells you something is waiting.

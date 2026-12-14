@@ -339,17 +339,26 @@ local function entry_items(entries, near)
     return items
 end
 
--- The name the picker lists the project at dir by, or nil when dir isn't
--- a tracked project. Real paths are compared, so a symlink on either side
--- (a config dir linked from dotfiles) still matches.
-function M.name(dir)
+--- The project at dir, as the picker lists it (an item of M.items():
+--- tag, name, path), or nil when dir isn't a tracked project. Real paths
+--- are compared, so a symlink on either side (a config dir linked from
+--- dotfiles) still matches. File entries aren't directories, so never
+--- match. quiet is for callers that can't be notifying (see all_entries).
+function M.find(dir, quiet)
     local real = vim.uv.fs_realpath(dir)
     if not real then return nil end
-    for _, item in ipairs(build_items(tracked_entries(true))) do
+    for _, item in ipairs(build_items(tracked_entries(quiet))) do
         if not item.file and vim.uv.fs_realpath(item.path) == real then
-            return item.name
+            return item
         end
     end
+end
+
+-- The name the picker lists the project at dir by, or nil when dir isn't
+-- a tracked project (for the statusline).
+function M.name(dir)
+    local item = M.find(dir, true)
+    return item and item.name or nil
 end
 
 -- Whether path is a directory to switch into, complaining when it isn't.

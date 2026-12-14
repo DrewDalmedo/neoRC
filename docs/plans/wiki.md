@@ -1,6 +1,8 @@
 # Plan: Wiki
 
-Status: nothing implemented. The first eleven choices at the end are decided. Two new ones, both about the project page toggle, have a pick and no answer yet.
+Status: phase 1 is implemented with tests, and waits for Drew to try it by hand. Phases 2 to 5 are not started. All thirteen choices are decided.
+
+Stops for testing by hand: after phase 1, after phases 2 and 3, and after phases 4 and 5. Between them, gaps that are easy to undo are settled and listed under [Provisional](#provisional).
 
 ## Goal
 
@@ -98,7 +100,7 @@ The rules:
 - **Links to pages that don't exist yet** are normal, as in VimWiki. Following one creates the page.
 - **Missing markers.** Nothing is generated. `:Wiki projects` inserts an empty block at the cursor. One marker without the other is reported and left alone.
 - **When it runs.** When the index is read into a buffer, when `:Wiki` or `<leader>ww` opens it, and before it is written. If the block changed and the buffer had no unsaved changes, the buffer is written straight away, so the refresh never leaves a modified buffer behind. If the buffer already had your edits, the block is updated in the buffer and saved with your next `:w`.
-- The work is done on buffer lines and written by Neovim, so the file keeps its own line endings. A new file on Windows is `dos` format and stays that way.
+- The work is done on buffer lines and written by Neovim, so the file keeps its own line endings. The template is written with LF on every platform, so a new wiki is the same bytes everywhere.
 
 A project whose page doesn't exist yet on any machine appears only on machines that track it. That is the one way two machines can disagree about the block, and it ends when the page is created.
 
@@ -130,7 +132,7 @@ Checkboxes are GitHub's task list syntax, so they render anywhere:
 - `- [ ] task` becomes `- [x] task`, and back. `[X]` counts as checked.
 - A list item with no box gets an empty one: `- task` becomes `- [ ] task`.
 - Any list marker works: `-`, `*`, `+`, and `1.` or `1)`, at any indent. A line that isn't a list item is left alone.
-- In Visual mode, the selected list items all end up in one state: checked, unless every one of them already is.
+- In Visual mode, the selected list items all end up in one state. When none has a box, each gets an empty one, which turns a plain list into a task list. Otherwise they are all checked, unless every one of them already is.
 - The whole toggle is one undo step, and `.` doesn't need to repeat it.
 
 VimWiki's partial states (`[.]`, `[o]`) and its updating of a parent item from its children are left out, because other renderers don't know them.
@@ -230,7 +232,7 @@ plugins/wiki/
   index.lua      render the project block into a list of lines; apply it to a buffer
   projects.lua   the only module that calls neo.plugins.projects: items to pages, find by cwd
   test.lua       the standalone runner
-  tests/         slug.lua, link.lua, list.lua, index.lua, nav.lua, projects.lua, toggle.lua
+  tests/         helpers.lua, paths.lua, link.lua, list.lua, nav.lua, projects.lua, toggle.lua; index.lua in phase 2
 keybinds/wiki.lua
 docs/plugins/wiki.md
 ```
@@ -266,11 +268,25 @@ What needs the most care:
 - **The toggle.** There and back restores the buffer and the view; from Insert and Terminal mode; back after following links; a changed page is written on the way back and a failed write stays put; the buffer you left was wiped; two windows each keep their own place; a working directory that isn't a project lands on the index; a new page left untouched creates no file.
 - **Collisions.** Two projects with the same tag and name, and two that differ only in case.
 
-To check on Neovim 0.10.4 before relying on them, since Neovim isn't installed where this plan was written: that `vim.fs.normalize` collapses `..` (otherwise `paths.lua` does it itself), that `vim.ui.open` behaves the same on all three platforms, and whether the bundled markdown ftplugin maps any of `<CR>`, `<BS>`, `<Tab>`.
+Checked on Neovim 0.10.4 and 0.13.0 on Linux: `vim.fs.normalize` collapses `..`, and the bundled markdown ftplugin maps none of `<CR>`, `<BS>`, `<Tab>`, `<S-Tab>` or `<C-Space>`. Not checked: `vim.ui.open` on each platform (the tests replace it), and how real terminals deliver `<C-Space>` and `<C-'>`.
+
+## Provisional
+
+Settled during phase 1 without asking, and easy to change:
+
+- `:Wiki index` exists as a subcommand, so `:Wiki` alone has a name to complete.
+- `:Wiki` and `<leader>ww` remember the place you left, like the toggle, so the toggle key returns from the index too.
+- A new project page starts with `# <project name>` and the cursor on the line under it.
+- A link to a directory opens that directory's `index.md`.
+- A repeated heading's anchors are numbered `name-1`, `name-2`, as GitHub does.
+- The index template already holds the two marker comments, empty until phase 2, so no existing index needs changing then.
+- A project whose page name is taken by another gets the index from the toggle, with a message naming both.
+- `:Wiki project {name}` takes `tag/name`, or the name alone when only one project has it.
+- On macOS, paths are compared by case as written. Real paths cover the usual cases; a wiki directory typed in the wrong case in `overrides.lua` would not be recognised.
 
 ## Choices
 
-Choices 1 to 11 are decided: Drew accepted the picks, on the condition that the project page is one key combination away at all times, which [the toggle](#the-project-page-toggle) covers. Choices 12 and 13 are new with the toggle and still open.
+Choices 1 to 11 are decided: Drew accepted the picks, on the condition that the project page is one key combination away at all times, which [the toggle](#the-project-page-toggle) covers. Choices 12 and 13 came with the toggle; his yes to them was relayed from another session, so they are the first thing to confirm when he tries phase 1.
 
 1. **Where notes live.** Decided: one central wiki directory, by default `stdpath("data")/neo/wiki`, with the `dir` option to move it. It was `~/wiki` in the first draft. The consequences are under [Where the wiki lives](#where-the-wiki-lives).
 2. **How a project maps to a page.** By tag and name, or by path. **Decided: tag and name.** It works across machines and needs no data file. The cost is that a renamed project gets a new page until phase 4.
@@ -283,5 +299,5 @@ Choices 1 to 11 are decided: Drew accepted the picks, on the condition that the 
 9. **Global keys.** `<leader>ww`, `<leader>wp`, `<leader>wf`, `<leader>wg`. **Decided: these.** `<leader>ww` is VimWiki's own, and the prefix is free.
 10. **Name.** `wiki` and `:Wiki`, or a name in the style of Keel, Harbor and Anchor, such as Logbook. **Decided: `wiki`**, as Projects and Picker are named for what they are.
 11. **Extras.** Decided for checkboxes: toggling is in, in phase 1, on `<C-Space>`. Diary pages are the other VimWiki feature this leaves out. **Decided: diary pages stay out of the first version.**
-12. **The toggle's key outside Normal mode.** `<leader>wp` can't work in Insert or Terminal mode. The options are a second key that works in every mode, or Normal mode only. **Pick: add `<C-'>`** in Normal, Visual, Insert and Terminal mode, beside `<C-;>`.
-13. **Where the page opens.** In the current window, or in a float over it. **Pick: the current window.** Links, `<BS>` and splits then behave as on any wiki page, and the toggle back restores the view exactly. A float would keep your code visible behind the notes, but it is small and is a second kind of window to maintain.
+12. **The toggle's key outside Normal mode.** `<leader>wp` can't work in Insert or Terminal mode. The options are a second key that works in every mode, or Normal mode only. **Decided: add `<C-'>`** in Normal, Visual, Insert and Terminal mode, beside `<C-;>`.
+13. **Where the page opens.** In the current window, or in a float over it. **Decided: the current window.** Links, `<BS>` and splits then behave as on any wiki page, and the toggle back restores the view exactly. A float would keep your code visible behind the notes, but it is small and is a second kind of window to maintain.

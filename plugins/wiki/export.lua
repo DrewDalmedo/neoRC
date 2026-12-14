@@ -27,8 +27,14 @@
 -- its own, with a table of contents before them. Links between pages
 -- become links within the document (see M.combine).
 --
--- Links in a PDF are coloured and underlined; Typst would draw them as
--- plain text otherwise.
+-- A PDF is laid out by a template of the wiki's own: templates/wiki.typ
+-- for Typst and templates/wiki.tex for the LaTeX engines, made to look
+-- alike. The page's place in the wiki and the day are at the top of each
+-- page, its number at the bottom; links are coloured and underlined
+-- (Typst would draw them as plain text otherwise), code is on a grey
+-- ground, and task lists have drawn boxes. The document of every page
+-- has a title page as well. The pdf_template option names a pandoc
+-- template of your own instead; it then has to suit the engine in use.
 --
 -- A PDF needs an engine besides pandoc. The pdf_engine option names one;
 -- without it Typst is used when it is installed (pandoc 3.1.2 or later
@@ -51,6 +57,30 @@ local uv = vim.uv
 -- (init.lua sets both).
 M.dir = nil
 M.engine = nil
+-- A pandoc template for PDFs in place of the wiki's own, when the option
+-- gives one.
+M.template = nil
+
+local HERE = debug.getinfo(1, "S").source:sub(2):match("^(.*)[/\\][^/\\]*$")
+-- The wiki's own templates, by engine.
+M.TEMPLATES = {
+    typst = "wiki.typ",
+    xelatex = "wiki.tex",
+    lualatex = "wiki.tex",
+    pdflatex = "wiki.tex",
+    tectonic = "wiki.tex",
+    latexmk = "wiki.tex",
+}
+
+--- The template PDFs made by engine are laid out with: the option's, or
+--- the wiki's own for that engine, or nil for an engine it has none for.
+function M.template_for(engine)
+    if M.template then
+        return M.template
+    end
+    local name = M.TEMPLATES[vim.fs.basename(engine or ""):lower():gsub("%.exe$", "")]
+    return name and paths.normal(vim.fs.joinpath(HERE, "templates", name)) or nil
+end
 
 M.EXTENSIONS = { html = "html", pdf = "pdf" }
 M.LATEX = { "xelatex", "lualatex", "pdflatex", "tectonic" }
@@ -225,8 +255,6 @@ end
 -- What starts a new page in a PDF, for Typst and for LaTeX; each engine
 -- sees only its own.
 local PAGEBREAK = { "```{=typst}", "#pagebreak()", "```", "", "```{=latex}", "\\newpage", "```", "" }
--- Links that look like links, for Typst (LaTeX gets colorlinks).
-M.LINK_STYLE = { "```{=typst}", '#show link: it => underline(text(fill: rgb("#1a5fb4"), it))', "```", "" }
 
 --- Every page in one document, for the PDF of the whole wiki. pages is
 --- the list of pages (relative to the wiki) in the order they come, and
@@ -289,7 +317,7 @@ function M.combine(pages, read, opts)
         return "#" .. (anchor and doc.anchors[anchor] or doc.id)
     end
 
-    local out = vim.list_extend({}, M.LINK_STYLE)
+    local out = {}
     for i, doc in ipairs(docs) do
         if i > 1 then
             vim.list_extend(out, PAGEBREAK)
@@ -350,14 +378,24 @@ function M.title(lines, rel)
 end
 
 --- pandoc's arguments for one page, read from its standard input.
---- combined is for the one document of every page.
-function M.args(format, out, title, engine, extra, combined)
+--- combined is for the one document of every page. about is what the
+--- PDF's template is told: { header, date, title, subtitle }.
+function M.args(format, out, title, engine, extra, combined, about)
     local args = { "pandoc", "--from=gfm", "--output=" .. out }
     if format == "pdf" then
         -- raw_attribute for the blocks only one engine reads; attributes
         -- for the ids M.combine gives headings
         args[2] = combined and "--from=gfm+raw_attribute+attributes" or "--from=gfm+raw_attribute"
         vim.list_extend(args, { "--pdf-engine=" .. engine, "--variable=colorlinks:true" })
+        local template = M.template_for(engine)
+        if template then
+            args[#args + 1] = "--template=" .. template
+        end
+        for _, name in ipairs({ "header", "date", "title", "subtitle" }) do
+            if about and about[name] then
+                args[#args + 1] = ("--metadata=wiki-%s:%s"):format(name, about[name])
+            end
+        end
         if combined then
             vim.list_extend(args, { "--toc", "--toc-depth=2" })
         end
@@ -424,7 +462,7 @@ local function pandoc(text, job, done, extra)
         return done(false, tostring(err))
     end
     local stderr = {}
-    local args = M.args(job.format, job.out, job.title, job.engine, extra, job.combined)
+    local args = M.args(job.format, job.out, job.title, job.engine, extra, job.combined, job.about)
     local started, id = pcall(vim.fn.jobstart, args, {
         cwd = job.cwd,
         stderr_buffered = true,
@@ -456,9 +494,6 @@ local function run(rel, format, engine, dir, done)
         return done(false, "couldn't read it")
     end
     local text = M.rewrite(lines, rel, M.EXTENSIONS[format])
-    if format == "pdf" then
-        text = vim.list_extend(vim.list_extend({}, M.LINK_STYLE), text)
-    end
     -- pictures and the like are found from where the page is
     local cwd = vim.fs.joinpath(paths.dir, rename.dirname(rel))
     if not uv.fs_stat(cwd) then
@@ -470,7 +505,19 @@ local function run(rel, format, engine, dir, done)
         title = M.title(lines, rel),
         engine = engine,
         cwd = cwd,
+        about = { header = M.header(rel), date = M.today() },
     }, done)
+end
+
+--- The day, as the PDFs show it. (The tests replace this.)
+function M.today()
+    return os.date("%Y-%m-%d")
+end
+
+--- What the top of a PDF's pages says for the page rel: what the
+--- statusline says for it.
+function M.header(rel)
+    return require("neo.plugins.wiki").label(vim.fs.joinpath(paths.dir, rel)) or ("Wiki: " .. rel)
 end
 
 --- The pages in the order the one document has them: the index, then the
@@ -603,6 +650,20 @@ function M.export(opts)
             engine = engine,
             cwd = paths.dir,
             combined = true,
+            about = (function()
+                local title = "Wiki"
+                for _, rel in ipairs(pages) do
+                    if paths.key(rel) == paths.key(paths.INDEX) then
+                        title = M.title(read(rel) or {}, "Wiki.md")
+                    end
+                end
+                return {
+                    header = title,
+                    date = M.today(),
+                    title = title,
+                    subtitle = ("%d page%s"):format(#pages, #pages == 1 and "" or "s"),
+                }
+            end)(),
         }, function(ok, err)
             if ok then
                 result.done = pages

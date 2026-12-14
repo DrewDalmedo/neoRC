@@ -1,0 +1,180 @@
+% lua/neo/plugins/wiki/templates/wiki.tex
+% The pandoc template for the wiki's PDFs when a LaTeX engine makes them
+% (see ../export.lua; wiki.typ is its twin for Typst, and the two are
+% kept looking alike). $$name$$ is filled in by pandoc. The wiki gives:
+%   wiki-header   what the top of each page says, on the left
+%   wiki-date     the day of the export, on the right
+%   wiki-title    set for the document of every page: its title page
+%   toc           a table of contents (toc-depth levels of it)
+% Works with pdflatex, xelatex, lualatex and tectonic. Packages that
+% aren't always installed are used when they are there and done without
+% when they aren't.
+\documentclass[$if(fontsize)$$fontsize$$else$11pt$endif$,$if(papersize)$$papersize$paper$else$a4paper$endif$]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage{amsmath,amssymb}
+
+% The same faces as the Typst template where they are installed.
+\ifPDFTeX
+  \IfFileExists{libertinus.sty}{\usepackage{libertinus}}{%
+    \IfFileExists{lmodern.sty}{\usepackage{lmodern}}{}}
+  \IfFileExists{DejaVuSansMono.sty}{\usepackage[scaled=0.82]{DejaVuSansMono}}{}
+\else
+  \IfFontExistsTF{Libertinus Serif}{\setmainfont{Libertinus Serif}}{}
+  \IfFontExistsTF{Libertinus Sans}{\setsansfont{Libertinus Sans}}{}
+  \IfFontExistsTF{DejaVu Sans Mono}{\setmonofont[Scale=0.82]{DejaVu Sans Mono}}{}
+\fi
+$if(mainfont)$
+\ifPDFTeX\else\setmainfont{$mainfont$}\fi
+$endif$
+$if(monofont)$
+\ifPDFTeX\else\setmonofont[Scale=0.82]{$monofont$}\fi
+$endif$
+\IfFileExists{microtype.sty}{\usepackage{microtype}}{}
+
+\usepackage[a4paper,hmargin=2.4cm,top=2.8cm,bottom=2.6cm,headheight=14pt$if(papersize)$,$papersize$paper$endif$]{geometry}
+\usepackage{xcolor}
+\definecolor{accent}{HTML}{1A5FB4}
+\definecolor{quiet}{gray}{0.43}
+\definecolor{codeback}{gray}{0.965}
+\definecolor{codeframe}{gray}{0.87}
+\definecolor{rulegray}{gray}{0.78}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.65em plus 0.1em minus 0.1em}
+\setlength{\emergencystretch}{3em}
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+
+% The top and bottom of each page.
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\color{quiet}$if(wiki-header)$$wiki-header$$endif$}
+\fancyhead[R]{\footnotesize\color{quiet}$if(wiki-date)$$wiki-date$$endif$}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\textcolor{rulegray}{\rule{\headwidth}{\headrulewidth}}}
+\fancypagestyle{plain}{}
+
+% Headings: the first level over a line, as in the Typst template.
+\makeatletter
+\renewcommand{\section}{\@startsection{section}{1}{\z@}%
+  {-1.5em \@plus -0.3em}{0.9em}{\raggedright\LARGE\bfseries\wikisection}}
+\renewcommand{\subsection}{\@startsection{subsection}{2}{\z@}%
+  {-1.3em \@plus -0.3em}{0.5em}{\raggedright\Large\bfseries}}
+\renewcommand{\subsubsection}{\@startsection{subsubsection}{3}{\z@}%
+  {-1.1em \@plus -0.2em}{0.4em}{\raggedright\large\bfseries}}
+\newcommand{\wikisection}[1]{#1\par\nobreak\vskip -0.35em
+  \textcolor{accent}{\rule{\linewidth}{0.8pt}}}
+\makeatother
+\setcounter{secnumdepth}{-\maxdimen}
+
+% Tables, pictures, struck-out text.
+\usepackage{longtable,booktabs,array}
+\usepackage{calc}
+\usepackage{graphicx}
+\makeatletter
+\def\maxwidth{\ifdim\Gin@nat@width>\linewidth\linewidth\else\Gin@nat@width\fi}
+\def\maxheight{\ifdim\Gin@nat@height>\textheight\textheight\else\Gin@nat@height\fi}
+\makeatother
+\setkeys{Gin}{width=\maxwidth,height=\maxheight,keepaspectratio}
+\providecommand{\pandocbounded}[1]{#1}
+\IfFileExists{ulem.sty}{\usepackage[normalem]{ulem}}{}
+\IfFileExists{soul.sty}{\usepackage{soul}}{}
+\providecommand{\sout}[1]{#1}
+% (pandoc writes \st or \sout, by its version; without either package
+% the words are left unstruck)
+\providecommand{\st}[1]{\sout{#1}}
+\IfFileExists{footnotehyper.sty}{\usepackage{footnotehyper}}{}
+
+% Code: on a light ground, in a frame.
+\usepackage{fancyvrb}
+\IfFileExists{framed.sty}{%
+  \usepackage{framed}
+  \newenvironment{wikicode}{%
+    \def\FrameCommand{\fboxsep=7pt\fcolorbox{codeframe}{codeback}}%
+    \MakeFramed{\advance\hsize-\width\FrameRestore}\small\setlength{\parskip}{0pt}%
+      \setlength{\topsep}{0pt}\setlength{\partopsep}{0pt}}{\endMakeFramed}
+  \newenvironment{wikiquote}{%
+    \def\FrameCommand{\textcolor{rulegray}{\vrule width 2.5pt}\hspace{0.9em}}%
+    \MakeFramed{\advance\hsize-\width\FrameRestore}}{\endMakeFramed}
+}{\newenvironment{wikicode}{\small}{}
+  \newenvironment{wikiquote}{\begin{list}{}{\leftmargin=1em}\item\relax}{\end{list}}}
+$if(highlighting-macros)$
+$highlighting-macros$
+\renewenvironment{Shaded}{\begin{wikicode}}{\end{wikicode}}
+$endif$
+\let\wikiverbatim\verbatim
+\let\endwikiverbatim\endverbatim
+\RecustomVerbatimEnvironment{verbatim}{Verbatim}{fontsize=\small,frame=single,rulecolor=\color{codeframe},framesep=7pt}
+\let\wikitexttt\texttt
+\renewcommand{\texttt}[1]{\wikitexttt{\small #1}}
+
+% Quotes: a line down the side.
+\renewenvironment{quote}{\begin{wikiquote}}{\end{wikiquote}}
+
+% Task lists: pandoc writes \square and \boxtimes; these draw them.
+\newcommand{\wikibox}{\raisebox{-0.08em}{\fboxsep=0pt\fbox{\rule{0pt}{0.62em}\rule{0.62em}{0pt}}}}
+\newcommand{\wikichecked}{\raisebox{-0.08em}{\fboxsep=0pt\fcolorbox{accent}{accent}{%
+  \makebox[0.62em][c]{\rule{0pt}{0.62em}\color{white}\tiny\bfseries\checkmark}}}}
+\renewcommand{\square}{\text{\wikibox}}
+\renewcommand{\boxtimes}{\text{\wikichecked}}
+
+\usepackage[hidelinks]{hyperref}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=accent,
+  urlcolor=accent,
+  citecolor=accent,
+  filecolor=accent,
+$if(wiki-title)$
+  pdftitle={$wiki-title$},
+$endif$
+}
+\urlstyle{same}
+$for(header-includes)$
+$header-includes$
+$endfor$
+
+\begin{document}
+$if(wiki-title)$
+\begin{titlepage}
+  \vspace*{\stretch{1}}
+  \textcolor{accent}{\rule{\linewidth}{1.2pt}}\par
+  \vspace{1.2em}
+  {\fontsize{34}{40}\selectfont\bfseries $wiki-title$\par}
+  \vspace{0.8em}
+  {\large\color{quiet}$if(wiki-subtitle)$$wiki-subtitle$$endif$\par}
+  \vspace*{\stretch{2}}
+  {\color{quiet}$if(wiki-date)$$wiki-date$$endif$\par}
+\end{titlepage}
+\setcounter{page}{1}
+$endif$
+$for(include-before)$
+$include-before$
+
+$endfor$
+$if(toc)$
+{
+\hypersetup{linkcolor=black}
+\setcounter{tocdepth}{$if(toc-depth)$$toc-depth$$else$2$endif$}
+\renewcommand{\contentsname}{Contents}
+\tableofcontents
+}
+\clearpage
+$endif$
+
+$body$
+$for(include-after)$
+
+$include-after$
+$endfor$
+\end{document}

@@ -107,12 +107,29 @@ return function(t)
             "--metadata=pagetitle:A: b", "--embed-resources" })
     export.pandoc_version = function() return { 2, 18, 0 } end
     t.eq("an older pandoc's name for it", export.args("html", "o", "T")[7], "--self-contained")
-    t.eq("for a PDF", export.args("pdf", "/out/a.pdf", "A", "typst"),
+    local templates = vim.fs.normalize(t.root .. "/plugins/wiki/templates")
+    t.eq("the wiki's template for Typst", export.template_for("typst"), templates .. "/wiki.typ")
+    t.eq("and for the LaTeX engines", { export.template_for("xelatex"), export.template_for("C:/tex/PDFLaTeX.exe") },
+        { templates .. "/wiki.tex", templates .. "/wiki.tex" })
+    t.eq("none for an engine of another kind", export.template_for("weasyprint"), nil)
+    t.ok("both templates are there", H.exists(templates .. "/wiki.typ") and H.exists(templates .. "/wiki.tex"))
+    t.eq("for a PDF", export.args("pdf", "/out/a.pdf", "A", "typst", nil, false,
+            { header = "Wiki: a.md", date = "2026-12-14" }),
         { "pandoc", "--from=gfm+raw_attribute", "--output=/out/a.pdf", "--pdf-engine=typst",
-            "--variable=colorlinks:true" })
-    t.eq("for the PDF of every page", export.args("pdf", "/out/wiki.pdf", nil, "xelatex", nil, true),
+            "--variable=colorlinks:true", "--template=" .. templates .. "/wiki.typ",
+            "--metadata=wiki-header:Wiki: a.md", "--metadata=wiki-date:2026-12-14" })
+    t.eq("for the PDF of every page", export.args("pdf", "/out/wiki.pdf", nil, "xelatex", nil, true,
+            { header = "Front", date = "2026-12-14", title = "Front", subtitle = "3 pages" }),
         { "pandoc", "--from=gfm+raw_attribute+attributes", "--output=/out/wiki.pdf", "--pdf-engine=xelatex",
-            "--variable=colorlinks:true", "--toc", "--toc-depth=2" })
+            "--variable=colorlinks:true", "--template=" .. templates .. "/wiki.tex",
+            "--metadata=wiki-header:Front", "--metadata=wiki-date:2026-12-14", "--metadata=wiki-title:Front",
+            "--metadata=wiki-subtitle:3 pages", "--toc", "--toc-depth=2" })
+    export.template = "/my/own.typ"
+    t.eq("the option's template is used whatever the engine", { export.template_for("typst"), export.template_for("weasyprint") },
+        { "/my/own.typ", "/my/own.typ" })
+    export.template = nil
+    t.eq("an engine without a template gets none", export.args("pdf", "o.pdf", "A", "weasyprint"),
+        { "pandoc", "--from=gfm+raw_attribute", "--output=o.pdf", "--pdf-engine=weasyprint", "--variable=colorlinks:true" })
 
     -- every page as one document
     t.eq("the index comes first", export.ordered({ "a.md", "index.md", "projects/x/y/index.md", "z.md" }),
@@ -129,7 +146,7 @@ return function(t)
         { is_dir = function(p) return p == "projects/Code/alpha" end, is_file = function() return false end })
     local text = table.concat(combined, "\n")
     local function has(piece) return text:find(piece, 1, true) ~= nil end
-    t.eq("it starts by making links look like links", combined[2]:match("^#show link") ~= nil, true)
+    t.eq("it starts with the first page's heading", combined[1], "# Front {#wiki-1}")
     t.ok("a page's first heading carries the page's id", has("# Front {#wiki-1}") and has("# Notes {#wiki-2}"))
     t.ok("a page without one gets one from its name", has("# index {#wiki-3}\n\nno heading here"))
     t.ok("other headings get ids of their own", has("## Part one {#wiki-2-2}") and has("## Part one {#wiki-2-3}"))
@@ -171,17 +188,20 @@ return function(t)
     t.ok("nothing was made by any of that", not H.exists(fx.tmp .. "/wiki-export"))
 
     -- the options
-    wiki.setup({ dir = w, export_dir = fx.tmp .. "/elsewhere", pdf_engine = " tectonic " })
+    wiki.setup({ dir = w, export_dir = fx.tmp .. "/elsewhere", pdf_engine = " tectonic ", pdf_template = fx.tmp .. "/my.tex" })
     t.eq("export_dir is taken", export.export_dir(), fx.tmp .. "/elsewhere")
     t.eq("pdf_engine is taken", export.engine, "tectonic")
+    t.eq("pdf_template is taken", export.template, fx.tmp .. "/my.tex")
     H.clear_notes()
     wiki.setup({ dir = w, export_dir = 3 })
     t.ok("an export_dir that isn't text is reported", H.noted("export_dir has to be text"))
-    t.eq("and the default stands", { export.export_dir(), export.engine }, { fx.tmp .. "/wiki-export" })
+    t.eq("and the defaults stand", { export.export_dir(), export.engine, export.template }, { fx.tmp .. "/wiki-export" })
 
     export.executable, export.pandoc_version = real_executable, real_version
 
     -- pandoc, for real
+    local real_today = export.today
+    export.today = function() return "2026-12-14" end
     if not export.executable("pandoc") then
         io.stdout:write("skip the exports themselves: pandoc isn't on PATH\n")
     else
@@ -249,12 +269,39 @@ return function(t)
                 t.ok("every page's text is in it", words:find("Front", 1, true) and words:find("one", 1, true)
                     and words:find("alpha", 1, true))
                 t.ok("with a table of contents", words:find("Contents", 1, true))
-                t.eq("and each page on a page of its own", pages, 3)
+                t.eq("a title page, the contents, and each page on a page of its own", pages, 5)
+                t.ok("the title page and the page tops say what and when",
+                    words:find("3 pages", 1, true) and words:find("2026-12-14", 1, true))
+                words = vim.fn.system({ "pdftotext", out .. "/notes.pdf", "-" })
+                t.ok("one page's PDF is headed by its place in the wiki", words:find("Wiki: notes.md", 1, true))
             else
                 io.stdout:write("skip reading the PDF back: pdftotext isn't on PATH\n")
             end
         else
             io.stdout:write("skip the PDF export: typst isn't on PATH, or pandoc is before 3.1.2\n")
+        end
+
+        -- the LaTeX template, with whichever of its engines is installed
+        local latex
+        for _, name in ipairs({ "xelatex", "pdflatex" }) do
+            latex = latex or (export.executable(name) and name)
+        end
+        if latex then
+            export.engine = latex
+            vim.fn.delete(out .. "/wiki.pdf")
+            H.clear_notes()
+            result = wait("pdf all")
+            export.engine = nil
+            t.eq("the document of every page, by " .. latex, result and { #result.done, result.failed }, { 3, {} })
+            t.eq("is a PDF too", (raw(out .. "/wiki.pdf") or ""):sub(1, 5), "%PDF-")
+            if vim.fn.executable("pdftotext") == 1 then
+                local words = vim.fn.system({ "pdftotext", out .. "/wiki.pdf", "-" })
+                t.eq("laid out the same: five pages", select(2, words:gsub("\f", "")), 5)
+                t.ok("with the same words on them", words:find("Contents", 1, true) and words:find("3 pages", 1, true)
+                    and words:find("2026-12-14", 1, true) and words:find("alpha", 1, true))
+            end
+        else
+            io.stdout:write("skip the LaTeX template: neither xelatex nor pdflatex is on PATH\n")
         end
 
         -- a failure is reported, with what pandoc said
@@ -266,5 +313,6 @@ return function(t)
         t.ok("and reported", H.noted("couldn't export notes.md"))
     end
 
+    export.today = real_today
     H.reset()
 end

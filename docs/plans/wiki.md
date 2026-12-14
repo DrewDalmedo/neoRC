@@ -267,6 +267,7 @@ Each phase ends with passing tests on all three platforms and is usable on its o
 - **Nothing is deleted.** A page renamed since the last export leaves its old file in the export directory.
 - **All pages as a PDF are one document**, `wiki.pdf`. Drew expected this when he tried the first version, which made a PDF per page. The index comes first, then the other pages in the order `:Wiki pages` lists them, each on a new page, after a table of contents two levels deep. To make it, every heading is given an id (`wiki-3`, `wiki-3-2`) through pandoc's `attributes` extension, and links to pages and headings are rewritten to those ids. A page that doesn't start with a heading gets one from its file name. Paths of pictures are rewritten to count from the wiki's top, where pandoc runs.
 - **Links in PDFs are styled.** Typst draws links as plain text, which is why the first version's index looked as if it had no links: they were there, pointing at the other pages' PDF files, but nothing showed it. A Typst show rule now makes them blue and underlined, and LaTeX gets `colorlinks`.
+- **Templates.** Asked for by Drew: "a nice typst and latex template for the wiki". `plugins/wiki/templates/wiki.typ` and `wiki.tex` are pandoc templates, passed with `--template` by the engine in use, and made to look alike: the page's place in the wiki and the date at the top of each page, the page number at the bottom, first-level headings over a blue line, code on a grey ground in a frame, blue links, task-list boxes drawn rather than taken from a font, a line beside quotes, and for the document of every page a title page and the table of contents on a page of its own. `pdf_template` in `overrides.lua` names another template. The wiki tells a template `wiki-header`, `wiki-date`, and for the whole wiki `wiki-title` and `wiki-subtitle`, as metadata, so pandoc escapes them for the engine. The Typst template names its fonts itself, which also avoids the font fault of pandoc 3.1.3 with Typst 0.15.
 - pandoc runs in the background, four pages at a time. The first failure is shown with what pandoc said.
 
 Found while building it: pandoc 3.1.3 with Typst 0.15 fails, because that pandoc's Typst template names no font and newer Typst refuses that. The export retries once naming Typst's own default font, which works. Other mismatches between an old pandoc and a new Typst may still fail; the docs say to update pandoc or pick a LaTeX engine.
@@ -336,14 +337,18 @@ Settled during phase 6:
 - The command's words are `html`, `pdf`, `all` and `open`, in any order; a web page of the current page when none is given.
 - `open` was not asked for. It opens the result with `vim.ui.open` (the index, after `all`).
 - `:Wiki export all pdf` makes one document and there is no way to ask for a PDF per page, other than exporting pages one at a time. A single page's PDF still links to other pages as `.pdf` files, which only lead somewhere if those were exported too.
-- The table of contents shares the first page with the index, and lists two levels of headings.
+- The table of contents lists two levels of headings.
 - Setext headings (underlined with `===`) get no id in the combined document, so a link to one leads to the start of its page. A heading ending in `{...}` would be read by pandoc as attributes there.
-- The link colour is fixed (`#1a5fb4`).
+- The templates' look is a first proposal: A4, Libertinus Serif at 11pt, DejaVu Sans Mono for code, one accent colour (`#1a5fb4`), the date as `2026-12-14`. Changing any of it means editing the template or pointing `pdf_template` at a copy.
+- Where the two templates differ: Typst draws a grid around table cells and LaTeX rules above and below; a task-list item has a bullet before its box in Typst and none in LaTeX; LaTeX's contents set first-level entries in bold. In LaTeX, struck-out text needs the `soul` or `ulem` package and is left unstruck without one, and the fonts fall back to LaTeX's own when Libertinus isn't installed.
+- One option, `pdf_template`, for both engines, since only one engine is in use at a time.
+- Engines that are neither Typst nor LaTeX (`weasyprint`, `wkhtmltopdf`) get no template.
+- Checked here with pandoc 3.1.3 and 3.8.3, Typst 0.15.1, xelatex and pdflatex from TeX Live 2023. lualatex could not be run here (it fails on any document in this container), and tectonic was not tried.
 - The default export directory is beside the wiki in Neovim's data directory, which is as awkward to reach as the wiki is. The message after an export gives the path.
 - A page open in a buffer is exported as the buffer has it, unsaved changes included, and is not saved.
 - Web pages embed their images. A page with many or large images gives a large file, and an image at a URL is fetched by pandoc while exporting.
 - Links to files that aren't pages (a text file, a download) are left as written, so in the export directory they lead nowhere unless you copy those files there.
-- No style sheet or template of the wiki's own: pandoc's default look for web pages, Typst's or LaTeX's for PDFs.
+- Web pages have pandoc's default look. PDFs have the wiki's templates (below).
 - The options are flat, `export_dir` and `pdf_engine`, beside `dir`. pandoc's own path isn't an option; it has to be on `PATH`.
 - The tests run pandoc and Typst when they are installed and skip those checks, saying so, when they aren't. CI machines may have neither.
 

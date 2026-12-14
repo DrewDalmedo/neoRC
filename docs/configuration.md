@@ -72,8 +72,9 @@ Directories you track or untrack from the picker are saved per machine and appli
 | `dir` | `stdpath("data")/neo/wiki` | The [Wiki](plugins/wiki.md) directory, created on first use |
 | `export_dir` | `wiki-export` beside the wiki | Where [`:Wiki export`](plugins/wiki.md#exporting) puts web pages and PDFs |
 | `pdf_engine` | Typst if installed, otherwise a LaTeX engine | The program pandoc makes PDFs with |
+| `pdf_template` | The wiki's own | A [pandoc template](plugins/wiki.md#how-pdfs-look) for PDFs |
 
-A `dir` or `export_dir` you set is read like a `projects.dirs` path, so `"Notes/wiki"` is `~/Notes/wiki`. Paths starting with `~` or `/`, and drive paths, are used as written.
+A `dir`, `export_dir`, or `pdf_template` you set is read like a `projects.dirs` path, so `"Notes/wiki"` is `~/Notes/wiki`. Paths starting with `~` or `/`, and drive paths, are used as written.
 
 The default is outside the repository and anything you sync. See [where the wiki is stored](plugins/wiki.md#where-the-wiki-is-stored).
 
@@ -123,4 +124,4 @@ A few plugins take options through their `setup()` call in `init.lua`:
 | Harbor | `show_hidden` | `true` | Show dotfiles in listings |
 | Anchor | `file` | `stdpath("data")/neo/anchor.json` | Where anchor lists are stored |
 | Projects | `dirs` | See above | Replaces both the defaults and `overrides.lua` |
-| Wiki | `dir`, `export_dir`, `pdf_engine` | See above | Each replaces its `overrides.lua` value |
+| Wiki | `dir`, `export_dir`, `pdf_engine`, `pdf_template` | See above | Each replaces its `overrides.lua` value |

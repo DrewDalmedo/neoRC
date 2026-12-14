@@ -142,11 +142,26 @@ Results go to a `wiki-export` directory beside the wiki, laid out the same way, 
 
 Links between pages lead to the exported pages. A web page includes its images, so it works on its own.
 
-The PDF of every page is a single document. It starts with a table of contents and the index, then each page begins on a new page, in the order `:Wiki pages` lists them. Links between pages jump within the document. Links in a PDF are blue and underlined.
+The PDF of every page is a single document. It starts with a title page and a table of contents, then the index, then each page on a new page, in the order `:Wiki pages` lists them. Links between pages jump within the document.
 
 A page open in a buffer is exported as the buffer has it, saved or not. pandoc runs in the background, and the wiki tells you when it's done.
 
 Exporting never deletes anything. If you rename a page, its old export stays until you remove it.
+
+### How PDFs look
+
+PDFs use a template that ships with the wiki. Each page has its place in the wiki and the export date at the top and a page number at the bottom. Links are blue, code sits on a grey background, and task lists have drawn checkboxes.
+
+There are two templates, made to look alike: `plugins/wiki/templates/wiki.typ` for Typst and `wiki.tex` for the LaTeX engines. The LaTeX one uses the Libertinus and DejaVu Sans Mono fonts when they're installed, and LaTeX's defaults otherwise.
+
+To use a [pandoc template](https://pandoc.org/MANUAL.html#templates) of your own, set `pdf_template` in `overrides.lua`. It has to suit the engine in use. Copying one of the two is the easiest start. A template can use these variables:
+
+| Variable | Value |
+|---|---|
+| `wiki-header` | The page's place in the wiki, such as `Wiki: neo/index.md`. For the PDF of every page, the index's title |
+| `wiki-date` | The export date |
+| `wiki-title` | The index's title. Only set for the PDF of every page |
+| `wiki-subtitle` | The number of pages. Only set for the PDF of every page |
 
 ### PDF engines
 
@@ -162,6 +177,7 @@ return {
     wiki = {
         export_dir = "Documents/wiki",
         pdf_engine = "xelatex",
+        pdf_template = "Documents/wiki/my-template.tex",
     },
 }
 ```

@@ -66,6 +66,8 @@
 --   pdf_engine   the program pandoc makes PDFs with ("typst", "xelatex",
 --                ...); the first one found, Typst before the others, when
 --                it isn't set
+--   pdf_template   a pandoc template for PDFs in place of the wiki's own
+--                  (templates/wiki.typ and wiki.tex), read like dir
 --
 -- The tests: nvim -l path/to/plugins/wiki/test.lua
 
@@ -365,7 +367,7 @@ local function text_option(opts, over, name)
     return vim.trim(value)
 end
 
---- opts.dir, opts.export_dir, opts.pdf_engine (see the top of this file).
+--- opts.dir, opts.export_dir, opts.pdf_engine, opts.pdf_template (see the top of this file).
 function M.setup(opts)
     opts = opts or {}
     local over = overrides()
@@ -381,6 +383,8 @@ function M.setup(opts)
     local export_dir = text_option(opts, over, "export_dir")
     export.dir = export_dir and require("neo.plugins.projects").resolve(export_dir) or nil
     export.engine = text_option(opts, over, "pdf_engine")
+    local template = text_option(opts, over, "pdf_template")
+    export.template = template and require("neo.plugins.projects").resolve(template) or nil
 
     if not M.labelling then
         M.labelling = true

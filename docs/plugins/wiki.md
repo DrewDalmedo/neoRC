@@ -26,6 +26,7 @@ Links are ordinary markdown, `[text](page.md)`, so the pages read and render any
 | `:Wiki pages` | Find a page by name |
 | `:Wiki grep` | Search the text of every page |
 | `:Wiki rename [new]` | Rename the current page and update the links to it |
+| `:Wiki export [html\|pdf] [all] [open]` | Export the current page, or every page, as a web page or a PDF |
 | `:Wiki dir` | Print where the wiki is |
 | `:Wiki check` | Report how the wiki sees the current buffer |
 
@@ -124,6 +125,45 @@ Open pages with unsaved changes get the new links in the buffer, and are saved w
 
 Files moved outside Neovim aren't followed.
 
+## Exporting
+
+`:Wiki export` turns pages into web pages or PDFs. It needs [pandoc](https://pandoc.org) on your `PATH`.
+
+| Command | Result |
+|---|---|
+| `:Wiki export` | The current page as a web page |
+| `:Wiki export pdf` | The current page as a PDF |
+| `:Wiki export all` | Every page as a web page |
+| `:Wiki export all pdf` | Every page as a PDF of its own |
+
+Add `open` to open the result when it's done. The words can go in any order, and `<Tab>` completes them.
+
+Results go to a `wiki-export` directory beside the wiki, laid out the same way, so `sub/page.md` becomes `sub/page.html`. To put them somewhere else, set `export_dir` in the `wiki` section of [`overrides.lua`](../configuration.md#wiki).
+
+Links between pages lead to the exported pages. A web page includes its images, so it works on its own.
+
+A page open in a buffer is exported as the buffer has it, saved or not. pandoc runs in the background, and the wiki tells you when it's done.
+
+Exporting never deletes anything. If you rename a page, its old export stays until you remove it.
+
+### PDF engines
+
+pandoc needs a second program to make a PDF. The wiki uses the first of these it finds:
+
+1. [Typst](https://typst.app), which needs pandoc 3.1.2 or later
+2. `xelatex`, `lualatex`, `pdflatex`, or `tectonic`
+
+To choose one yourself, set `pdf_engine` in `overrides.lua` to any engine pandoc supports:
+
+```lua
+return {
+    wiki = {
+        export_dir = "Documents/wiki",
+        pdf_engine = "xelatex",
+    },
+}
+```
+
 ## Statusline
 
 A wiki page shows its place in the wiki instead of its path:
@@ -174,6 +214,8 @@ projects = {
 
 If the keys, the statusline, or the toggle don't treat a file as a wiki page, open it and run `:Wiki check`. It prints the wiki directory, the buffer's name, both as real paths, whether the buffer counts as a page, and what the statusline shows for it.
 
+- **`:Wiki export` says it needs pandoc:** install [pandoc](https://pandoc.org) and make sure it's on the `PATH` Neovim sees.
+- **`:Wiki export pdf` fails with a Typst error:** your pandoc is likely too old for your Typst. Update pandoc, or set `pdf_engine` to a LaTeX engine.
 - **`<C-'>` does nothing:** your terminal doesn't send that key. Use `<leader>wp`.
 - **`<C-Space>` does nothing:** the terminal or the system input method has taken the key.
 - **A project is missing from the index:** two projects whose tag and name differ only in case, or only in characters a file name can't hold, share one page. The first keeps it, and the wiki names both when it refreshes the list.

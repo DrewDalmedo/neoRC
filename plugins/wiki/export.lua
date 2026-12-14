@@ -1,0 +1,419 @@
+-- lua/neo/plugins/wiki/export.lua
+-- Pages as web pages and PDFs, made by pandoc (https://pandoc.org).
+--
+-- :Wiki export [html|pdf] [all] [open]    (the words in any order)
+--   html   a web page (the default)        pdf    a PDF
+--   all    every page of the wiki, not only the current one
+--   open   open the result when it is done (the index, with all)
+--
+-- The results go to the export directory (the export_dir option; beside
+-- the wiki when it isn't set), laid out as the wiki is: sub/page.md
+-- becomes sub/page.html there. A page open in a buffer is exported as the
+-- buffer has it, saved or not. Nothing in the wiki is changed, and
+-- nothing in the export directory is ever deleted: a page renamed since
+-- the last export leaves its old file there.
+--
+-- Links between pages are made to lead to the exported pages:
+-- [x](other.md#part) becomes other.html#part, a link from the wiki's top
+-- (/other.md) becomes a relative one, and a link to a directory leads to
+-- its index. That is done on the text handed to pandoc, by the reading of
+-- links the rest of the wiki uses (link.lua); fenced code is left as it
+-- is. Other links are untouched. A web page carries its pictures inside
+-- it, so it stands alone.
+--
+-- A PDF needs an engine besides pandoc. The pdf_engine option names one;
+-- without it Typst is used when it is installed (pandoc 3.1.2 or later
+-- can), and otherwise the first of xelatex, lualatex, pdflatex and
+-- tectonic that is. When there is none, the message says what to install.
+--
+-- pandoc runs in the background, a few pages at a time, and what it did
+-- is said when the last one is done.
+
+local link = require("neo.plugins.wiki.link")
+local paths = require("neo.plugins.wiki.paths")
+local rename = require("neo.plugins.wiki.rename")
+
+local M = {}
+
+local api = vim.api
+local uv = vim.uv
+
+-- The export directory and the PDF engine, when the options give them
+-- (init.lua sets both).
+M.dir = nil
+M.engine = nil
+
+M.EXTENSIONS = { html = "html", pdf = "pdf" }
+M.LATEX = { "xelatex", "lualatex", "pdflatex", "tectonic" }
+local JOBS = 4
+
+local function notify(msg, level)
+    vim.notify("wiki: " .. msg, level or vim.log.levels.INFO)
+end
+
+--- Whether name can be run. (The tests replace this.)
+function M.executable(name)
+    return vim.fn.executable(name) == 1
+end
+
+local version
+
+--- pandoc's version as { major, minor, patch }, or nil when it can't be
+--- run or doesn't say. (The tests replace this.)
+function M.pandoc_version()
+    if version == nil then
+        version = false
+        local ok, out = pcall(vim.fn.system, { "pandoc", "--version" })
+        if ok and vim.v.shell_error == 0 then
+            local a, b, c = tostring(out):match("pandoc[^%d\n]*(%d+)%.(%d+)%.?(%d*)")
+            if a then
+                version = { tonumber(a), tonumber(b), tonumber(c) or 0 }
+            end
+        end
+    end
+    return version or nil
+end
+
+local function at_least(v, major, minor, patch)
+    if not v then return false end
+    local want = { major, minor, patch }
+    for i = 1, 3 do
+        if (v[i] or 0) ~= want[i] then
+            return (v[i] or 0) > want[i]
+        end
+    end
+    return true
+end
+
+--- Where exports go: the option, or "wiki-export" beside the wiki.
+function M.export_dir()
+    if M.dir then
+        return M.dir
+    end
+    return paths.normal(vim.fs.joinpath(vim.fs.dirname(paths.dir), vim.fs.basename(paths.dir) .. "-export"))
+end
+
+--- The engine for PDFs, or nil and why there is none.
+function M.pdf_engine()
+    if M.engine then
+        if M.executable(M.engine) then
+            return M.engine
+        end
+        return nil, ("the PDF engine %s (pdf_engine in overrides.lua) isn't installed"):format(M.engine)
+    end
+    local typst = M.executable("typst")
+    if typst and at_least(M.pandoc_version(), 3, 1, 2) then
+        return "typst"
+    end
+    for _, name in ipairs(M.LATEX) do
+        if M.executable(name) then
+            return name
+        end
+    end
+    if typst then
+        return nil, "Typst is installed, but pandoc has to be 3.1.2 or later to use it for PDFs; "
+            .. "update pandoc, or install a LaTeX engine such as xelatex"
+    end
+    return nil, "a PDF needs Typst (https://typst.app) on PATH, with pandoc 3.1.2 or later, "
+        .. "or a LaTeX engine such as xelatex"
+end
+
+--- The exported file of the page rel, relative to the export directory.
+function M.target(rel, ext)
+    local out = rel:gsub("%.[mM][dD]$", "")
+    return out .. "." .. ext
+end
+
+-- The page a link's path on the page at rel leads to, relative to the
+-- wiki, or nil when it leads to no page of it. is_dir and is_file answer
+-- for paths relative to the wiki.
+local function page_for(path, rel, is_dir, is_file)
+    if path == "" or path:match("^~") or path:match("^%a:[/\\]") then
+        return nil
+    end
+    local meant = rename.join(rename.dirname(rel), path)
+    if not meant then
+        return nil
+    end
+    if meant == "" or path:match("/$") or is_dir(meant) then
+        return (meant == "" and "" or meant .. "/") .. paths.INDEX
+    end
+    if meant:lower():match("%.md$") then
+        return meant
+    end
+    if not vim.fs.basename(meant):find(".", 2, true) and not is_file(meant) then
+        return meant .. ".md"
+    end
+    return nil
+end
+
+--- lines of the page rel as pandoc gets them: links to the wiki's pages
+--- lead to their exported files, with the extension ext. opts.is_dir and
+--- opts.is_file say what is in the wiki (the tests give their own).
+function M.rewrite(lines, rel, ext, opts)
+    opts = opts or {}
+    local function stat_is(kind)
+        return function(path)
+            local stat = uv.fs_stat(vim.fs.joinpath(paths.dir, path))
+            return stat ~= nil and stat.type == kind
+        end
+    end
+    local is_dir = opts.is_dir or stat_is("directory")
+    local is_file = opts.is_file or stat_is("file")
+    local out, fence = {}, nil
+    for row, line in ipairs(lines) do
+        local mark = line:match("^%s?%s?%s?(```+)") or line:match("^%s?%s?%s?(~~~+)")
+        if fence then
+            if mark and mark:sub(1, 1) == fence:sub(1, 1) and #mark >= #fence then
+                fence = nil
+            end
+        elseif mark then
+            fence = mark
+        else
+            local links = link.all(line)
+            for i = #links, 1, -1 do
+                local l = links[i]
+                local parsed = link.parse(l.target)
+                local page = not parsed.url and parsed.path and page_for(parsed.path, rel, is_dir, is_file)
+                if page then
+                    local new = rename.relpath(rename.dirname(rel), M.target(page, ext))
+                    local anchor = l.target:match("#.*$") or ""
+                    line = line:sub(1, l.target_first - 1) .. link.encode(new) .. anchor
+                        .. line:sub(l.target_last + 1)
+                end
+            end
+        end
+        out[row] = line
+    end
+    return out
+end
+
+--- A page's title: its first heading, or its file's name.
+function M.title(lines, rel)
+    for _, line in ipairs(lines) do
+        local heading = link.heading(line)
+        if heading and heading ~= "" then
+            return heading
+        end
+    end
+    return (vim.fs.basename(rel):gsub("%.[mM][dD]$", ""))
+end
+
+--- pandoc's arguments for one page, read from its standard input.
+function M.args(format, out, title, engine, extra)
+    local args = { "pandoc", "--from=gfm", "--output=" .. out }
+    if format == "pdf" then
+        args[#args + 1] = "--pdf-engine=" .. engine
+    else
+        vim.list_extend(args, { "--to=html5", "--standalone", "--metadata=pagetitle:" .. title })
+        -- (--self-contained was the name before pandoc 2.19)
+        local v = M.pandoc_version()
+        args[#args + 1] = (not v or at_least(v, 2, 19, 0)) and "--embed-resources" or "--self-contained"
+    end
+    vim.list_extend(args, extra or {})
+    return args
+end
+
+--- ":Wiki export"'s words: { format, all, open }, or nil and the word that
+--- isn't one.
+function M.parse(text)
+    local opts = { format = "html", all = false, open = false }
+    for _, word in ipairs(vim.split(text or "", "%s+", { trimempty = true })) do
+        word = word:lower()
+        if M.EXTENSIONS[word] then
+            opts.format = word
+        elseif word == "all" then
+            opts.all = true
+        elseif word == "open" then
+            opts.open = true
+        else
+            return nil, word
+        end
+    end
+    return opts
+end
+
+M.WORDS = { "all", "html", "open", "pdf" }
+
+-- The page rel as it is now: the buffer's lines when it is open, else the
+-- file's.
+local function read(rel)
+    local file = vim.fs.joinpath(paths.dir, rel)
+    local buf = paths.buffer(file)
+    if buf and api.nvim_buf_is_loaded(buf) then
+        return api.nvim_buf_get_lines(buf, 0, -1, false)
+    end
+    local ok, lines = pcall(vim.fn.readfile, file)
+    if not ok then
+        return nil
+    end
+    for i, line in ipairs(lines) do
+        lines[i] = line:gsub("\r$", "")
+    end
+    return lines
+end
+
+-- An older pandoc's Typst template names no font, which a newer Typst
+-- refuses; naming Typst's own default gets the same page.
+local function wants_font(format, engine, err, extra)
+    return format == "pdf" and engine == "typst" and not extra and err:find("font fallback list", 1, true)
+end
+
+-- Runs pandoc for the page rel; done(ok, err) when it has finished.
+local function run(rel, format, engine, dir, done, extra)
+    local lines = read(rel)
+    if not lines then
+        return done(false, "couldn't read it")
+    end
+    local out = vim.fs.joinpath(dir, M.target(rel, M.EXTENSIONS[format]))
+    local made, err = pcall(vim.fn.mkdir, vim.fs.dirname(out), "p")
+    if not made then
+        return done(false, tostring(err))
+    end
+    local text = M.rewrite(lines, rel, M.EXTENSIONS[format])
+    -- pictures and the like are found from where the page is
+    local cwd = vim.fs.joinpath(paths.dir, rename.dirname(rel))
+    if not uv.fs_stat(cwd) then
+        cwd = uv.fs_stat(paths.dir) and paths.dir or nil
+    end
+    local stderr = {}
+    local started, job = pcall(vim.fn.jobstart, M.args(format, out, M.title(lines, rel), engine, extra), {
+        cwd = cwd,
+        stderr_buffered = true,
+        on_stderr = function(_, data) stderr = data or {} end,
+        on_exit = function(_, code)
+            vim.schedule(function()
+                if code == 0 then
+                    return done(true)
+                end
+                local said = vim.trim(table.concat(stderr, "\n"))
+                if wants_font(format, engine, said, extra) then
+                    return run(rel, format, engine, dir, done, { "--variable=mainfont:Libertinus Serif" })
+                end
+                done(false, said ~= "" and said or ("pandoc stopped with " .. code))
+            end)
+        end,
+    })
+    if not started or job <= 0 then
+        return done(false, "couldn't start pandoc")
+    end
+    vim.fn.chansend(job, text)
+    vim.fn.chanclose(job, "stdin")
+end
+
+local function inside(path, dir)
+    local a, b = paths.key(paths.real(path)), paths.key(paths.real(dir))
+    return a == b or a:sub(1, #b + 1) == b .. "/"
+end
+
+--- :Wiki export. opts is M.parse's, with on_done(result) added by callers
+--- that want to know: result is { dir, done = { rel... }, failed =
+--- { { rel, err }... } }. Returns true when the export was started.
+function M.export(opts)
+    opts = opts or {}
+    local format = opts.format or "html"
+    local function refuse(msg)
+        notify(msg, vim.log.levels.WARN)
+        return false
+    end
+    if not paths.dir then
+        return false
+    end
+    local pages
+    if opts.all then
+        pages = require("neo.plugins.wiki.find").list()
+        if #pages == 0 then
+            return refuse("the wiki has no pages to export")
+        end
+    else
+        if not paths.is_page(0) then
+            return refuse("not a wiki page (:Wiki export all exports every page)")
+        end
+        pages = { paths.relative(api.nvim_buf_get_name(0)) }
+    end
+    if not M.executable("pandoc") then
+        return refuse("export needs pandoc (https://pandoc.org) on PATH")
+    end
+    local engine
+    if format == "pdf" then
+        local why
+        engine, why = M.pdf_engine()
+        if not engine then
+            return refuse(why)
+        end
+    end
+    local dir = M.export_dir()
+    if inside(dir, paths.dir) then
+        return refuse(("the export directory %s is inside the wiki; set export_dir to somewhere else")
+            :format(vim.fn.fnamemodify(dir, ":~")))
+    end
+
+    local result = { dir = dir, done = {}, failed = {} }
+    local next_page, running = 1, 0
+    local function finish()
+        table.sort(result.done)
+        table.sort(result.failed, function(a, b) return a[1] < b[1] end)
+        local shown = vim.fn.fnamemodify(dir, ":~")
+        local first = opts.all and (vim.tbl_contains(result.done, paths.INDEX) and paths.INDEX or result.done[1])
+            or result.done[1]
+        local first_out = first and vim.fs.joinpath(dir, M.target(first, M.EXTENSIONS[format]))
+        if #result.failed > 0 then
+            local failure = result.failed[1]
+            notify(("couldn't export %s%s:\n%s"):format(failure[1],
+                #result.failed > 1 and (" and %d more"):format(#result.failed - 1) or "", failure[2]),
+                vim.log.levels.ERROR)
+        end
+        if #result.done == 1 and not opts.all then
+            notify("exported to " .. vim.fn.fnamemodify(first_out, ":~"))
+        elseif #result.done > 0 then
+            notify(("exported %d page%s to %s"):format(#result.done, #result.done == 1 and "" or "s", shown))
+        end
+        if opts.open and first_out then
+            local ok, err = pcall(vim.ui.open, first_out)
+            if not ok then
+                notify("couldn't open " .. first_out .. ": " .. tostring(err), vim.log.levels.WARN)
+            end
+        end
+        if opts.on_done then
+            opts.on_done(result)
+        end
+    end
+    local function pump()
+        while running < JOBS and next_page <= #pages do
+            local rel = pages[next_page]
+            next_page = next_page + 1
+            running = running + 1
+            run(rel, format, engine, dir, function(ok, err)
+                running = running - 1
+                if ok then
+                    result.done[#result.done + 1] = rel
+                else
+                    result.failed[#result.failed + 1] = { rel, err }
+                end
+                if running == 0 and next_page > #pages then
+                    finish()
+                else
+                    pump()
+                end
+            end)
+        end
+    end
+    if opts.all then
+        notify(("exporting %d page%s..."):format(#pages, #pages == 1 and "" or "s"))
+    end
+    pump()
+    return true
+end
+
+--- Runs ":Wiki export" with its words.
+function M.command(text)
+    local opts, word = M.parse(text)
+    if not opts then
+        notify(("export doesn't know '%s'; it takes %s"):format(word, table.concat(M.WORDS, ", ")),
+            vim.log.levels.ERROR)
+        return false
+    end
+    return M.export(opts)
+end
+
+return M

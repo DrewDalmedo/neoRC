@@ -83,6 +83,7 @@ These exist only when the [lc](plugins/lc.md) plugin is active.
 | `:Anchor {N}` | Open the file in slot N |
 | `:Wiki` | Open the wiki index |
 | `:Wiki project [name]` | Toggle the current project's notes, or open the named project's |
+| `:Wiki export [html\|pdf] [all] [open]` | Export wiki pages as web pages or PDFs |
 | `:Wiki {command}` | The other wiki commands, listed on the [Wiki page](plugins/wiki.md#commands) |
 | `:ScopeFiles` | Find files |
 | `:ScopeGrep` | Live grep |

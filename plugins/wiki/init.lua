@@ -19,6 +19,9 @@
 --   grep              search every page's text, in the picker
 --   rename [new]      rename the current page, and put right the links
 --                     to it and in it (see rename.lua)
+--   export [words]    the current page as a web page, or with the words
+--                     pdf, all and open, a PDF, every page, and opened
+--                     afterwards (see export.lua; pandoc does the work)
 --   dir               say where the wiki is
 --   check             say what the wiki makes of the current buffer
 -- keybinds/wiki.lua maps <leader>ww (index), <leader>wf (pages),
@@ -58,6 +61,11 @@
 -- then setup(opts).
 --   dir   the wiki directory, read like a projects dirs entry: "Notes" is
 --         ~/Notes, and "~/...", "/..." and drive paths are used as written
+--   export_dir   where :Wiki export puts its results, read the same way;
+--                beside the wiki, as wiki-export, when it isn't set
+--   pdf_engine   the program pandoc makes PDFs with ("typst", "xelatex",
+--                ...); the first one found, Typst before the others, when
+--                it isn't set
 --
 -- The tests: nvim -l path/to/plugins/wiki/test.lua
 
@@ -255,13 +263,18 @@ function M.rename(new)
     return require("neo.plugins.wiki.rename").rename_prompt(new)
 end
 
+--- :Wiki export [html|pdf] [all] [open]
+function M.export(words)
+    return require("neo.plugins.wiki.export").command(words)
+end
+
 --- :Wiki dir
 function M.where()
     notify(vim.fn.fnamemodify(paths.dir, ":~"))
     return paths.dir
 end
 
-local SUBCOMMANDS = { "check", "dir", "grep", "index", "pages", "project", "projects", "rename" }
+local SUBCOMMANDS = { "check", "dir", "export", "grep", "index", "pages", "project", "projects", "rename" }
 
 --- Runs :Wiki with its arguments (a string).
 function M.command(args)
@@ -278,6 +291,8 @@ function M.command(args)
         return M.grep()
     elseif sub == "rename" then
         return M.rename(rest)
+    elseif sub == "export" then
+        return M.export(rest)
     elseif sub == "dir" then
         return M.where()
     elseif sub == "check" then
@@ -294,6 +309,12 @@ function M.complete(lead, line, pos)
     local sub, rest = typed:match("^(%S+)%s+(.*)$")
     if not sub then
         return vim.tbl_filter(function(s) return vim.startswith(s, lead) end, SUBCOMMANDS)
+    end
+    if sub == "export" then
+        local used = vim.split(rest, "%s+", { trimempty = true })
+        return vim.tbl_filter(function(word)
+            return vim.startswith(word, lead) and not vim.tbl_contains(used, word)
+        end, require("neo.plugins.wiki.export").WORDS)
     end
     if sub ~= "project" then
         return {}
@@ -331,16 +352,35 @@ local function before_write(ev)
     end
 end
 
---- opts.dir: where the wiki is (see the top of this file).
+-- The option name from setup's opts or overrides.lua, when it is a path
+-- or a name: a string with something in it. Anything else is reported.
+local function text_option(opts, over, name)
+    local value = opts[name]
+    if value == nil then value = over[name] end
+    if value == nil then return nil end
+    if type(value) ~= "string" or vim.trim(value) == "" then
+        notify(name .. " has to be text; using the default", vim.log.levels.ERROR)
+        return nil
+    end
+    return vim.trim(value)
+end
+
+--- opts.dir, opts.export_dir, opts.pdf_engine (see the top of this file).
 function M.setup(opts)
     opts = opts or {}
-    local dir = opts.dir or overrides().dir
+    local over = overrides()
+    local dir = opts.dir or over.dir
     if dir ~= nil and (type(dir) ~= "string" or vim.trim(dir) == "") then
         notify("dir has to be a path; using the default", vim.log.levels.ERROR)
         dir = nil
     end
     paths.dir = dir and require("neo.plugins.projects").resolve(vim.trim(dir))
         or vim.fs.normalize(M.default_dir)
+
+    local export = require("neo.plugins.wiki.export")
+    local export_dir = text_option(opts, over, "export_dir")
+    export.dir = export_dir and require("neo.plugins.projects").resolve(export_dir) or nil
+    export.engine = text_option(opts, over, "pdf_engine")
 
     if not M.labelling then
         M.labelling = true
@@ -361,7 +401,7 @@ function M.setup(opts)
     vim.api.nvim_create_user_command("Wiki", function(o) M.command(o.args) end, {
         nargs = "*",
         complete = M.complete,
-        desc = "Wiki: index, project, projects, pages, grep, rename, dir, or check",
+        desc = "Wiki: index, project, projects, pages, grep, rename, export, dir, or check",
     })
 end
 

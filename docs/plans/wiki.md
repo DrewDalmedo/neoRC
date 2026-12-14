@@ -1,6 +1,6 @@
 # Plan: Wiki
 
-Status: all five phases are implemented with tests. Drew tried phases 1 to 3 by hand, on Windows too, and accepted them. Phases 4 and 5 wait for him to try them. Nothing is merged or tagged. All thirteen choices are decided.
+Status: all six phases are implemented with tests. Drew tried phases 1 to 3 by hand, on Windows too, and accepted them. Phases 4 to 6 wait for him to try them. Nothing is merged or tagged. All thirteen choices are decided.
 
 Stops for testing by hand: after phase 1, after phases 2 and 3, and after phases 4 and 5. Between them, gaps that are easy to undo are settled and listed under [Provisional](#provisional).
 
@@ -153,6 +153,7 @@ Out of scope for the first version: reference-style links (`[text][ref]`), `[[wi
 | `:Wiki pages` | `<leader>wf` | Find a page by name |
 | `:Wiki grep` | `<leader>wg` | Search all pages |
 | `:Wiki rename [new]` | | Rename the current page and update links to it |
+| `:Wiki export [html\|pdf] [all] [open]` | | Export the current page or every page as a web page or a PDF (phase 6) |
 | `:Wiki check` | | Report how the wiki sees the current buffer |
 
 One command with subcommands and completion, as `:Projects` and `:Anchor` have. `<leader>w` is unused today. Global keys go in `keybinds/wiki.lua`, registered in `keybinds/init.lua`.
@@ -233,9 +234,10 @@ plugins/wiki/
   index.lua      render the project block into a list of lines; apply it to a buffer
   find.lua       the page picker and the search
   rename.lua     :Wiki rename, rewriting links after a move, and the hook Harbor calls
+  export.lua     :Wiki export: pages to web pages and PDFs through pandoc
   projects.lua   the only module that calls neo.plugins.projects: items to pages, find by cwd
   test.lua       the standalone runner
-  tests/         helpers.lua, paths.lua, link.lua, list.lua, nav.lua, projects.lua, toggle.lua, index.lua, find.lua, rename.lua, statusline.lua, windows.lua
+  tests/         helpers.lua, paths.lua, link.lua, list.lua, nav.lua, projects.lua, toggle.lua, index.lua, find.lua, rename.lua, export.lua, statusline.lua, windows.lua
 keybinds/wiki.lua
 docs/plugins/wiki.md
 ```
@@ -253,6 +255,19 @@ Each phase ends with passing tests on all three platforms and is usable on its o
 3. **Finding.** `:Wiki pages` and `:Wiki grep` on the shared picker, the search through Scope's `grep.run`.
 4. **Renames.** `:Wiki rename` rewriting links in other pages, and the Harbor hook: renaming a page in Harbor updates links to it, and renaming a project's directory moves its wiki directory. Until then a renamed project just gets a new page, and the old one stays listed, because nothing in the wiki is ever deleted by the plugin.
 5. **Docs and release.** `docs/plugins/wiki.md`, the keybinding and configuration pages, the README table, the layout in `development.md`. A new plugin, commands, keys, and an option make this a minor version.
+6. **Export.** Asked for by Drew after phase 5 was planned: "Add it as phase 6", then "Prefer Typst". `:Wiki export` hands pages to pandoc and gets web pages or PDFs, for the current page or the whole wiki, with links between pages leading to the exported files. Out of scope when the plan was first written; the docs written in phase 5 were extended for it.
+
+## Export
+
+- **pandoc does the work.** The page is read as GitHub-flavoured markdown (`--from=gfm`), so task lists, tables and heading anchors come out as GitHub shows them. Without pandoc on `PATH` the command says so and does nothing.
+- **Web pages** are whole documents (`--standalone`) with the page's first heading as their title, and carry their images inside them (`--embed-resources`, or `--self-contained` before pandoc 2.19).
+- **PDFs** go through `--pdf-engine`. Typst is used when it is on `PATH` and pandoc is 3.1.2 or later; otherwise the first of `xelatex`, `lualatex`, `pdflatex`, `tectonic`. With none, the message names Typst and a LaTeX engine as what to install. `pdf_engine` in `overrides.lua` names one outright, and is never replaced by another when it is missing.
+- **Links** are rewritten in the text handed to pandoc, by the same reading of links the rest of the plugin uses: `other.md#part` becomes `other.html#part` (or `.pdf`), a `/`-rooted link becomes relative, a link to a directory leads to its index. Fenced code, URLs and links to other files are untouched.
+- **Where it goes.** `export_dir` in `overrides.lua`; by default `wiki-export` beside the wiki, so `stdpath("data")/neo/wiki-export`. It mirrors the wiki's layout. A directory inside the wiki is refused, since `:Wiki grep` would search the results.
+- **Nothing is deleted.** A page renamed since the last export leaves its old file in the export directory.
+- pandoc runs in the background, four pages at a time. The first failure is shown with what pandoc said.
+
+Found while building it: pandoc 3.1.3 with Typst 0.15 fails, because that pandoc's Typst template names no font and newer Typst refuses that. The export retries once naming Typst's own default font, which works. Other mismatches between an old pandoc and a new Typst may still fail; the docs say to update pandoc or pick a LaTeX engine.
 
 ## Tests
 
@@ -313,6 +328,19 @@ Settled during phases 4 and 5:
 - `:Wiki check` stays, as the first thing to run when a page isn't treated as one. The docs page lists it under troubleshooting.
 - The docs page says to back the wiki up, in a warning block.
 - No version tag was made. The change is a minor version by the rules in `development.md`.
+
+Settled during phase 6:
+
+- The command's words are `html`, `pdf`, `all` and `open`, in any order; a web page of the current page when none is given.
+- `open` was not asked for. It opens the result with `vim.ui.open` (the index, after `all`).
+- `:Wiki export all pdf` makes a PDF per page, with links between them ending in `.pdf`, and not one book of the whole wiki. Whether a PDF viewer follows such links depends on the viewer.
+- The default export directory is beside the wiki in Neovim's data directory, which is as awkward to reach as the wiki is. The message after an export gives the path.
+- A page open in a buffer is exported as the buffer has it, unsaved changes included, and is not saved.
+- Web pages embed their images. A page with many or large images gives a large file, and an image at a URL is fetched by pandoc while exporting.
+- Links to files that aren't pages (a text file, a download) are left as written, so in the export directory they lead nowhere unless you copy those files there.
+- No style sheet or template of the wiki's own: pandoc's default look for web pages, Typst's or LaTeX's for PDFs.
+- The options are flat, `export_dir` and `pdf_engine`, beside `dir`. pandoc's own path isn't an option; it has to be on `PATH`.
+- The tests run pandoc and Typst when they are installed and skip those checks, saying so, when they aren't. CI machines may have neither.
 
 ## Choices
 

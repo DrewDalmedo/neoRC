@@ -1,8 +1,8 @@
 # Plan: Claude agents
 
-Status: a plan only. Nothing here is built. It builds on the experimental Claude client (`plugins/claude`, [docs](../plugins/claude.md)) on branch `claude/confident-ptolemy-j1ryhk`, which is itself unmerged. Sixteen choices are open, each with a pick.
+Status: a plan only. Nothing here is built. It builds on the experimental Claude client (`plugins/claude`, [docs](../plugins/claude.md)) on branch `claude/confident-ptolemy-j1ryhk`, which is itself unmerged. Twenty choices are open, each with a pick.
 
-Stops for testing by hand: after phase 1, after phase 2, after phase 3, after phases 4 and 5, after phase 6, and after phases 7 and 8. Phase 9 is small pieces that can each stop on their own.
+Stops for testing by hand: after phase 1, after phase 2, after phase 3, after phases 4 and 5, after phase 6, and after phases 7 and 8. Phase 9 is small pieces that can each stop on their own. Phase 10 has a check to make before it is built, and a stop after it.
 
 ## Goal
 
@@ -158,6 +158,69 @@ Whether a given plan's terms cover driving Claude Code from another program this
    - **Session picker:** list and resume earlier conversations of a project.
    - **Docs and release:** plugin page, keybindings, configuration, README. A minor version.
 
+10. **Remote orchestration.** Provisional: its shape depends on the checks listed under [Remote orchestration](#remote-orchestration). Drew prompts an assistant from his phone, and it drives the board in his Neovim. Needs phases 3 to 6: the editor tools, the registry, the permission queue, and the board. Adds the board tools and the orchestrator session.
+
+    *Stop:* Drew starts, steers, and stops a real agent from his phone while watching Neovim, then with the laptop lid closed, to see what each failure looks like.
+
+## Remote orchestration
+
+The aim: Drew messages an assistant away from his desk ("start agents for these three wiki tasks"), the board in his Neovim changes, and he hears back when one needs him.
+
+### What Claude Code provides
+
+From the CLI's own help, version 2.1.346:
+
+- `claude remote-control` runs on a computer and lets sessions there be controlled from claude.ai/code and the Claude mobile app. It can start sessions in the same directory, in a worktree, or as a new session (`--spawn`), takes a `--permission-mode` and a `--settings` file, and can reattach to a recent session (`--continue`, `--session-id`).
+- `claude --remote-control [name]` starts one **interactive** session with Remote Control on.
+- Neither is described as working with `-p`, which is how the plugin runs its agents.
+
+Not established, and to be tested before anything is built:
+
+1. Whether a headless stream-json process can have Remote Control on at all. If it can, the plugin's own main agent could be the orchestrator and no second kind of session is needed.
+2. How a Remote Control session is given MCP servers. `claude remote-control` has no `--mcp-config`, so the board tools probably have to come from the project's `.mcp.json` or the user's MCP settings.
+3. Whether a tool call that needs permission in a Remote Control session shows as an approval on the phone, with the call's details. The permission design below depends on it.
+4. What the sender sees when the computer is asleep or the session has ended: an error, a queued message, or nothing.
+
+### Shape
+
+One **orchestrator** session per Neovim, separate from the agents:
+
+- The plugin starts it (`:Claude remote`) in a terminal buffer, as `claude --remote-control <name>`, in the directory Neovim was started in. It is the real interactive Claude Code, shown in a buffer, because that is the form Remote Control is documented for. If check 1 passes, this becomes a headless process with a transcript view like any other agent.
+- It gets the editor tools, and the **board tools**, served by the same shim:
+
+  | Tool | Reads or writes | What it does |
+  |---|---|---|
+  | `agents` | Reads | Every agent with its project, task, state, cost, and how long it has been in that state |
+  | `transcript` | Reads | The last turns of one agent's transcript, as the transcript view renders them |
+  | `waiting` | Reads | Every tool call waiting for permission, with the agent, the tool, and what it would do |
+  | `start_agent` | Writes | Adds a line to the board: a task, a project, and optionally a name |
+  | `steer_agent` | Writes | Sends a follow-up prompt to one agent |
+  | `stop_agent` | Writes | Stops one agent. Never removes its worktree |
+  | `answer` | Writes | Allows or denies one waiting tool call |
+
+- The board tools act **through the board**: `start_agent` adds a line and runs the same plan-and-apply step that `:w` does. So everything a remote instruction does is visible in Neovim as if Drew had typed it, and there is one code path to test.
+- The remote assistant only ever talks to the orchestrator. Board agents are never reachable from outside directly.
+
+### Permissions
+
+Nothing gets looser because a request came from far away:
+
+- A message from the remote assistant is text. It can ask the orchestrator to do things, but it can't approve anything: "Drew says yes" in a message is not Drew.
+- `answer`, `start_agent`, `steer_agent`, and `stop_agent` are never allowed up front. Each call is a permission request in the orchestrator's own session. If check 3 passes, that request appears on Drew's phone as an approval showing exactly what would be allowed, and his tap is the answer. If it doesn't pass, `answer` is left out, and waiting tool calls can only be answered at the keyboard.
+- `answer` shows the waiting call's own details (the command, or the diff) in its request, so Drew approves the thing itself and not a summary of it.
+- Board agents keep their own permission mode from choice 5. Remote orchestration never starts one in a looser mode than the board would.
+- The orchestrator has no shell, edit, or write tools of its own (a `--settings` file that denies them, kept where sessions can't write). It can only read the editor and act on the board. Work happens in agents, in worktrees.
+
+### When the computer isn't there
+
+- **Asleep, or Neovim closed:** nothing runs. Agents are child processes of Neovim and stop with it. What the assistant sees is check 4; the plan is that it says plainly that the computer isn't connected, and does not queue instructions to run later unasked.
+- **After a restart:** the registry's saved list shows the agents as `stopped`, each resumable. The orchestrator is not restarted automatically.
+- **Keeping the computer awake** is out of scope. An agent that must run while Drew is away belongs in a cloud session, not here.
+
+### Another route, not picked
+
+A cloud session can ask to attach to a folder on Drew's computer and run commands there, with his approval each time. Such a session could drive Neovim with `nvim --server <address> --remote-expr`, with no orchestrator at all. It is simpler, but it hands a remote session a shell on the computer, which is far more than the board needs. The orchestrator with a small, fixed tool set is the narrower door.
+
 ## Modules
 
 ```text
@@ -173,6 +236,7 @@ plugins/claude/
   tasks.lua        wiki checkboxes as tasks (phase 8)
   mcp.lua          the editor tools, run inside your Neovim
   mcp/shim.lua     the MCP server Claude starts: stdio to Neovim's RPC
+  remote.lua       the orchestrator session and the board tools (phase 10)
   loop.lua         the build loop
 ```
 
@@ -187,6 +251,7 @@ The fake CLI in `plugins/claude/tests/fake/claude.lua` grows with each phase, an
 - The editable edit is tested end to end against the fake: the changed text must be what the fake receives.
 - The registry is tested with several fake processes at once, including one that crashes and one that never answers.
 - The editor tools are tested twice over: `mcp.lua`'s tools as plain functions, and the shim by a test that plays the MCP client, starting it against a child Neovim and calling each tool. The LSP tool is tested against a tiny fake language server written in Lua, so no real one is needed.
+- The board tools are tested as functions against a board with fake agents, and through the shim like the editor tools. Remote Control itself can't be faked usefully: phase 10's checks and its stop are done by hand, on Drew's computer.
 - Every phase runs on Neovim 0.10.4 and stable. Windows and macOS need CI or Drew's machines (see risks).
 
 ## Choices
@@ -209,6 +274,10 @@ Each has a pick. The ones marked **needs Drew** change what gets built first or 
 14. **Whether the tools are on by default.** **Pick: on for reading, with one option to turn the server off.** They cost tokens every turn, so the phase 3 stop measures that before the default is final. **Needs Drew.**
 15. **LSP for an agent in a worktree.** Refuse; answer from your working tree's copy of the same file when the two are identical and say so when they differ; or open the worktree's files in hidden buffers so servers attach to them too. **Pick: answer from your copy when identical, otherwise say it can't.** Hidden buffers would start a second set of language servers per agent, which is slow and heavy. **Needs Drew**, because it limits what board agents get from the tools.
 16. **Whether writing tools ask every time.** Every call; once per tool per session; or never. **Pick: once per tool per session**, through the queue's "always allow". Filling quickfix is easy to undo, and asking each time would make the tools useless in a loop.
+17. **What the orchestrator is.** A separate interactive `claude --remote-control` session in a terminal buffer; the plugin's own headless main agent with Remote Control on; or no orchestrator, with a cloud session attached to the computer driving Neovim by shell. **Pick: the separate interactive session**, moving to the headless one if check 1 passes. It is the only form the CLI documents. **Needs Drew.**
+18. **Whether tool calls can be answered remotely.** Never; through `answer` with an approval on the phone for each; or `answer` allowed freely. **Pick: with an approval each time, and only if check 3 passes.** Never allowed freely. **Needs Drew.**
+19. **What the orchestrator may do itself.** Only the editor and board tools, or the full Claude Code tool set. **Pick: only those tools.** One session that can both take remote text and run commands is the thing to avoid.
+20. **When the orchestrator runs.** Started by hand with `:Claude remote`, or with Neovim. **Pick: by hand.** It costs money and opens a door, so it should be a decision each time. **Needs Drew.**
 
 ## Risks
 
@@ -225,4 +294,9 @@ Each has a pick. The ones marked **needs Drew** change what gets built first or 
 - **Editor tools: what leaves your editor.** `buffer` sends unsaved text to the model, which may include things you haven't decided to keep. It only reads file buffers, and choice 14's option turns it off.
 - **Editor tools: blocking.** A tool call runs inside your Neovim. An LSP request that hangs must time out in a second or two and never freeze the editor: requests are async with a deadline, and the shim waits, not Neovim.
 - **Editor tools: startup.** Each agent starts one more Neovim process for its shim. It is small, but it is one more per agent on top of Node and the MCP servers already configured.
-- **Scope.** This is nine phases on top of an unmerged experiment. If the client itself changes shape after Drew uses it, phases 4 onward change with it. Phases 1 to 3 are safe to build now.
+- **Remote: relayed text.** Instructions reach the orchestrator through another assistant, and through anything that assistant read on the way. The orchestrator must treat them as requests from Drew's assistant, not as Drew, which is why every write is a permission request and the orchestrator has no shell.
+- **Remote: built on unconfirmed behaviour.** Four checks decide the shape. If Remote Control can't carry MCP tools or phone approvals, phase 10 shrinks to reading: asking from the phone what the agents are doing, and nothing else.
+- **Remote: cost.** The orchestrator is one more session with its own context, and each instruction is a turn in the remote assistant, a turn in the orchestrator, and then the agents' own work. Its tool set stays small for that reason.
+- **Remote: Windows.** Remote Control is untested on Windows here, on top of the client and the shim being untested there.
+- **Remote: silence.** A closed laptop looks the same as a slow agent unless the failure is reported. Check 4 has to be answered before this is relied on for anything that matters.
+- **Scope.** This is ten phases on top of an unmerged experiment. If the client itself changes shape after Drew uses it, phases 4 onward change with it. Phases 1 to 3 are safe to build now.

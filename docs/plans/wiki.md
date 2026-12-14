@@ -1,0 +1,216 @@
+# Plan: Wiki
+
+Status: draft, nothing implemented. The open choices at the end need an answer before phase 1 starts.
+
+## Goal
+
+A personal wiki of plain markdown files that works like VimWiki: an index page, links you follow with `<CR>` and that create the page they point to, `<BS>` to go back. On top of that:
+
+- every project the Projects picker lists has a notes page of its own, one key away from inside the project
+- the index is your own file, with one marked block the plugin keeps filled with a link to every project's page
+
+Only markdown: `.md` files, standard `[text](target.md)` links, filetype `markdown`. The wiki stays readable in any other editor or renderer, and there is no data file beside it.
+
+## What the existing code gives it
+
+| Piece | What the wiki uses | Notes |
+|---|---|---|
+| Projects | `projects.items()` | The list of projects. Each item has `tag`, `name`, `path`, and `file` for a file entry. It reads the tracked set and scans the directories afresh on every call, so the wiki never caches it and never needs to hear about tracking changes |
+| Projects | `projects.resolve(path)` | Resolves the wiki's `dir` option the way a `dirs` entry is resolved: a bare name is relative to home |
+| Projects | new `projects.find(dir)` | The only change to an existing plugin's API. See below |
+| Picker | `picker.open`, `picker.util.open_file` | Page finding and grep, in phase 4 |
+| Scope | `files.scan_async`, `grep.run` | Both already take a `cwd`, so the wiki can point them at its own directory without changing them |
+| Malleable | `malleable.confirm` only | Wiki pages are real files in ordinary buffers, so they aren't malleable views. The confirm float is used for a rename in phase 5 |
+| Harbor | `sync.after` | Phase 5 adds an optional hook there, the same way it already calls `anchor.store.rename` behind a `pcall(require, ...)` |
+| `overrides.lua` | a `wiki` section | Read the way `lc/config.lua` reads its section: a missing file is fine, a broken one is reported |
+
+`projects.name(dir)` already finds the project at a working directory, by real path, but returns only its name. The wiki needs the tag as well, so phase 2 adds `projects.find(dir)` returning the whole item, and `projects.name` becomes `find(dir).name`. The behaviour of `name` and its tests don't change.
+
+A project switch (`projects.switch`) saves modified file buffers and then deletes every buffer. Wiki pages are plain files, so they are saved like any other and nothing in the wiki needs to take part in the switch.
+
+## Layout on disk
+
+```text
+~/wiki/                              the `dir` option
+  index.md                           yours, with one generated block
+  anything-else.md                   pages you create by following links
+  projects/
+    Projects/
+      neo/
+        index.md                     the page for project "neo", tagged "Projects"
+        design.md                    a page you linked from it
+    Neovim/
+      Config/
+        index.md
+```
+
+A project's page is found from its tag and name alone: `projects/<tag>/<name>/index.md`. No absolute path is stored anywhere, so the same wiki works on a Windows machine and a Linux machine where the projects live in different places, and it can be kept in Git.
+
+Each project gets a directory and not a single file, so that pages you link from a project's page are created next to it and stay with that project.
+
+### Names
+
+The tag and the name become directory names through one function, `slug()`:
+
+- characters Windows forbids (`< > : " / \ | ? *` and control characters) become `_`
+- trailing dots and spaces are dropped
+- a reserved device name (`CON`, `NUL`, `COM1`, ...) gets a `_` suffix
+- an empty result becomes `_`
+
+This applies on every platform, so a page made on Linux always has a name Windows can check out.
+
+Two projects can't share a page. Slugs are compared without regard to case on every platform, because the wiki may be opened on Windows or macOS later. When two listed projects come out the same, the first in picker order keeps the page and the other is reported once, by name, when the index is refreshed.
+
+When a directory already exists under a different case (`neovim/config`, made on another machine), links point to it as it is spelled on disk.
+
+## The index
+
+`index.md` is created on first use from a short template:
+
+```markdown
+# Wiki
+
+## Projects
+
+<!-- wiki:projects -->
+<!-- /wiki:projects -->
+```
+
+Everything outside the two marker comments is yours and is never touched. Everything between them is replaced with the project list:
+
+```markdown
+<!-- wiki:projects -->
+- Embedded
+  - [blinky](projects/Embedded/blinky/index.md)
+- Neovim
+  - [Config](projects/Neovim/Config/index.md)
+- Projects
+  - [neo](projects/Projects/neo/index.md)
+<!-- /wiki:projects -->
+```
+
+The rules:
+
+- **What is listed.** Every project the picker lists on this machine, plus every `projects/<tag>/<name>/` directory in the wiki that holds an `index.md`. The second part keeps notes in the list after a project is untracked, deleted, or only exists on another machine. The plugin can't tell those cases apart, so it doesn't mark them.
+- **Order.** By tag, then by name, ignoring case. It doesn't follow the picker's order, so two machines with differently ordered `dirs` produce the same block.
+- **Links to pages that don't exist yet** are normal, as in VimWiki. Following one creates the page.
+- **Missing markers.** Nothing is generated. `:Wiki projects` inserts an empty block at the cursor. One marker without the other is reported and left alone.
+- **When it runs.** When the index is read into a buffer, when `:Wiki` or `<leader>ww` opens it, and before it is written. If the block changed and the buffer had no unsaved changes, the buffer is written straight away, so the refresh never leaves a modified buffer behind. If the buffer already had your edits, the block is updated in the buffer and saved with your next `:w`.
+- The work is done on buffer lines and written by Neovim, so the file keeps its own line endings. A new file on Windows is `dos` format and stays that way.
+
+A project whose page doesn't exist yet on any machine appears only on machines that track it. That is the one way two machines can disagree about the block, and it ends when the page is created.
+
+## Links and keys in a page
+
+These apply only to markdown buffers whose file is inside the wiki directory, compared by real path and without case on Windows. Other markdown files are unaffected.
+
+| Key | Mode | Action |
+|---|---|---|
+| `<CR>` | Normal | Follow the link under the cursor. On a word that isn't in a link, turn it into `[word](word.md)` |
+| `<CR>` | Visual | Turn the selection into a link |
+| `<BS>` | Normal | Go back to the page you came from |
+| `<Tab>`, `<S-Tab>` | Normal | Next link, previous link |
+
+Following a link:
+
+- `page.md`, `sub/page.md`, `../page.md` are relative to the current page's directory. A target starting with `/` is relative to the wiki directory.
+- A target with no extension gets `.md` when no file of that exact name exists. Links the plugin writes always include `.md`, so they work in other renderers.
+- `#heading` after the target, or alone, jumps to that heading, matched the way GitHub derives anchors.
+- A target with a URL scheme (`https://...`) goes to `vim.ui.open`.
+- A page that doesn't exist opens as a new, empty buffer. Its directories are created when you first write it, so a link you tried and abandoned leaves nothing behind.
+- Targets are percent-decoded, and `<target with spaces>` is accepted. Generated targets percent-encode spaces and parentheses.
+
+`<BS>` pops a per-window list of where each `<CR>` was pressed, and restores the cursor.
+
+Out of scope for the first version: reference-style links (`[text][ref]`), `[[wikilinks]]`, diary pages, checkbox toggling, tables, HTML export.
+
+## Commands and global keys
+
+| Command | Key | Action |
+|---|---|---|
+| `:Wiki` | `<leader>ww` | Open the index |
+| `:Wiki project [name]` | `<leader>wp` | Open the notes page of the project you're in, or of the named one |
+| `:Wiki projects` | | Insert the project block at the cursor, or refresh it |
+| `:Wiki pages` | `<leader>wf` | Find a page by name (phase 4) |
+| `:Wiki grep` | `<leader>wg` | Search all pages (phase 4) |
+| `:Wiki rename [new]` | | Rename the current page and update links to it (phase 5) |
+
+One command with subcommands and completion, as `:Projects` and `:Anchor` have. `<leader>w` is unused today. Global keys go in `keybinds/wiki.lua`, registered in `keybinds/init.lua`.
+
+`:Wiki project` with no name uses the window's working directory, matched against the picker's projects by real path. When the working directory isn't a project, it says so and opens the picker of project pages. `:Wiki project <Tab>` completes `tag/name`.
+
+Opening a wiki page never changes the working directory.
+
+## Configuration
+
+A `wiki` section in `overrides.lua`, then `require("neo.plugins.wiki").setup(opts)` on top:
+
+| Option | Default | Description |
+|---|---|---|
+| `dir` | `"wiki"` | The wiki directory, resolved like a Projects `dirs` entry, so the default is `~/wiki`. Created on first use |
+
+One option to start with. The index file name, the `projects` directory name, and the keys stay fixed until there's a reason to change them.
+
+## Modules
+
+```text
+plugins/wiki/
+  init.lua       setup(), :Wiki, option layering, the header comment that documents it all
+  paths.lua      the wiki directory, slug(), is a file inside the wiki, relative targets
+  link.lua       find the link under the cursor, parse and build targets, wrap a word
+  nav.lua        follow, back, next and previous link, buffer-local keys
+  index.lua      render the project block into a list of lines; apply it to a buffer
+  projects.lua   the only module that calls neo.plugins.projects: items to pages, find by cwd
+  test.lua       the standalone runner
+  tests/         slug.lua, link.lua, index.lua, nav.lua, projects.lua
+keybinds/wiki.lua
+docs/plugins/wiki.md
+```
+
+`link.lua` and `index.lua` are pure functions over strings and lists of lines, so most of the tests need no buffers or files.
+
+`init.lua` in the repository root calls `require("neo.plugins.wiki").setup()` after Projects.
+
+## Phases
+
+Each phase ends with passing tests on all three platforms and is usable on its own.
+
+1. **Pages and links.** `paths`, `link`, `nav`, the `dir` option, `:Wiki` opening a plain index from the template, the buffer-local keys, creating directories on write. At this point it is a small VimWiki.
+2. **Project pages.** `projects.find`, `wiki/projects.lua`, `slug()` collisions, `:Wiki project` and `<leader>wp`.
+3. **The generated block.** `index.lua`, the markers, the union with pages on disk, the refresh points, `:Wiki projects`.
+4. **Finding.** `:Wiki pages` and `:Wiki grep` on the shared picker, through Scope's `scan_async` and `grep.run`.
+5. **Renames.** `:Wiki rename` rewriting links in other pages, and the Harbor hook: renaming a page in Harbor updates links to it, and renaming a project's directory moves its wiki directory. Until then a renamed project just gets a new page, and the old one stays listed, because nothing in the wiki is ever deleted by the plugin.
+6. **Docs and release.** `docs/plugins/wiki.md`, the keybinding and configuration pages, the README table, the layout in `development.md`. A new plugin, commands, keys, and an option make this a minor version.
+
+## Tests
+
+`plugins/wiki/test.lua` follows `malleable/test.lua`: the standalone loader, `t.eq` and `t.ok`, one file per area in `tests/`, `FAIL` and `ok` lines the CI runner reads, and `cquit` with the result. The CI runner picks it up without changes, since it runs every `plugins/*/test.lua`.
+
+The fixtures are a temp directory, resolved to its real path first, with `projects.setup({ dirs = ... })` pointed into it and `projects.store.file` repointed, as the Projects tests do.
+
+What needs the most care:
+
+- **Windows.** 8.3 temp paths, `\` in buffer names against `/` in stored paths, comparing without case. Forbidden names are tested through `slug()` on strings, never by creating such files.
+- **Line endings.** A `dos` index keeps CRLF through a refresh.
+- **The block.** Markers missing, doubled, or half present; your text before and after is byte-for-byte unchanged; a second refresh changes nothing; a modified buffer isn't written.
+- **Two machines.** The same wiki rendered with two different `dirs` orders gives the same block. A page with no project on this machine stays listed.
+- **Links.** Parentheses and spaces in targets, several links on one line, the cursor on the text or the target, multibyte text before the link, anchors, `..` out of the wiki directory.
+- **Collisions.** Two projects with the same tag and name, and two that differ only in case.
+
+To check on Neovim 0.10.4 before relying on them, since Neovim isn't installed where this plan was written: that `vim.fs.normalize` collapses `..` (otherwise `paths.lua` does it itself), that `vim.ui.open` behaves the same on all three platforms, and whether the bundled markdown ftplugin maps any of `<CR>`, `<BS>`, `<Tab>`.
+
+## Open choices
+
+Each has the option the plan above assumes.
+
+1. **Where notes live.** One central wiki directory, or a notes file inside each project. **Pick: central, `~/wiki`.** It keeps notes out of the projects' repositories, gives the index real files to link to, and is what VimWiki does.
+2. **How a project maps to a page.** By tag and name, or by path. **Pick: tag and name.** It works across machines and needs no data file. The cost is that a renamed project gets a new page until phase 5.
+3. **A directory or a single file per project.** **Pick: a directory with `index.md`.** Sub-pages stay with their project. The cost is a longer link in the index.
+4. **What the generated block lists.** Only this machine's projects, or those plus every project page on disk. **Pick: both.** Notes never drop out of the index, and a synced wiki doesn't churn between machines.
+5. **File entries.** The picker lists single files such as `~/.wezterm.lua` as projects. **Pick: list them and give them pages**, since the block mirrors the picker. `<leader>wp` still goes by the working directory, so it never lands on one.
+6. **When the block refreshes.** On read, on `:Wiki`, and before a write, writing at once when the buffer was clean. The alternative is a manual `:Wiki projects` only, as `:VimwikiGenerateLinks` is. **Pick: automatic**, since the request is for a list that fills itself.
+7. **Link syntax.** Standard markdown links only, or `[[wikilinks]]` as well. **Pick: markdown only**, so pages render anywhere.
+8. **Scope of the keys.** Only markdown files inside the wiki, or every markdown file. **Pick: inside the wiki only.** `<CR>`, `<BS>` and `<Tab>` are too common to change everywhere.
+9. **Global keys.** `<leader>ww`, `<leader>wp`, `<leader>wf`, `<leader>wg`. **Pick: these.** `<leader>ww` is VimWiki's own, and the prefix is free.
+10. **Name.** `wiki` and `:Wiki`, or a name in the style of Keel, Harbor and Anchor, such as Logbook. **Pick: `wiki`**, as Projects and Picker are named for what they are.
+11. **Extras.** Diary pages and checkbox toggling are VimWiki features this leaves out. **Pick: leave them out of the first version** and decide after using it.

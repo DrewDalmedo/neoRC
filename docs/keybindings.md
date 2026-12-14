@@ -38,6 +38,7 @@ The leader key is `Space`. Keys that only work inside a tool's own buffer are li
 | `<C-CR>` | Open the terminal | [Terminal and preview](plugins/terminal-and-preview.md) |
 | `<leader>p` | Run the filetype's preview | [Terminal and preview](plugins/terminal-and-preview.md) |
 | `<leader>k` | Open or close Claude. In Visual mode, add the selection to the prompt | [Claude](plugins/claude.md) |
+| `<leader>K` | Pick context or a prompt file to add to Claude's prompt | [Claude](plugins/claude.md#context) |
 
 ## lc
 

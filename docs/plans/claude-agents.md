@@ -1,6 +1,8 @@
 # Plan: Claude agents
 
-Status: a plan only. Nothing here is built. It builds on the experimental Claude client (`plugins/claude`, [docs](../plugins/claude.md)) on branch `claude/confident-ptolemy-j1ryhk`, which is itself unmerged. All twenty choices are decided: Drew accepted every pick on 2026-12-14. He has not yet said to build.
+Status: being built, in phase order. It builds on the experimental Claude client (`plugins/claude`, [docs](../plugins/claude.md)) on branch `claude/confident-ptolemy-j1ryhk`, which is itself unmerged. All twenty choices are decided: Drew accepted every pick on 2026-12-14, and building started the same day. What is built so far, and what to try by hand at each stop, is in [claude-agents-testing.md](claude-agents-testing.md).
+
+Built: phase 1.
 
 Stops for testing by hand: after phase 1, after phase 2, after phase 3, after phases 4 and 5, after phase 6, and after phases 7 and 8. Phase 9 is small pieces that can each stop on their own. Phase 10 has a check to make before it is built, and a stop after it.
 

@@ -14,10 +14,15 @@
 --   :Claude continue   pick up the directory's most recent conversation
 --   :Claude stop       interrupt the turn that's running
 --   :Claude mode plan  change the permission mode
---   :[range]Claude add put the file, or the lines, in the prompt
+--   :[range]Claude add [source]   put context in the prompt: the file
+--                      or the lines, or a named source (see context.lua)
+--   :Claude context    pick a source, or a prompt file, from a list
+--   :Claude prompt [name]   put a prompt file in the prompt
 --   :Claude allow | always | deny    answer the waiting tool call
 local client = require("neo.plugins.claude.client")
 local config = require("neo.plugins.claude.config")
+local context = require("neo.plugins.claude.context")
+local prompts = require("neo.plugins.claude.prompts")
 local Session = require("neo.plugins.claude.session")
 local ui = require("neo.plugins.claude.ui")
 
@@ -116,6 +121,10 @@ end
 function M.send(text, session)
     session = session or M.session()
     if not start(session) then return false end
+    if config.get().anchors and #session.blocks == 0 then
+        local lines = context.get("anchors", context.capture({ root = session.cwd }))
+        if lines then text = "The project's anchored files:\n" .. table.concat(lines, "\n") .. "\n" .. text end
+    end
     session:prompt(text)
     ui.refresh(session)
     return true
@@ -208,28 +217,108 @@ function M.set_mode(mode)
     ui.refresh(session)
 end
 
---- Puts a reference to the current file in the prompt, with lines
---- first..last and their text when a range is given.
-function M.add(first, last)
-    local name = vim.api.nvim_buf_get_name(0)
-    if name == "" or vim.bo.buftype ~= "" then
-        notify("this buffer isn't a file", vim.log.levels.WARN)
-        return
-    end
-    local session = M.session()
-    local path = require("neo.plugins.claude.render").relative(session, name)
-    local lines
-    if first then
-        lines = { ("`%s` lines %d-%d:"):format(path, first, last), "", "```" .. vim.bo.filetype }
-        vim.list_extend(lines, vim.api.nvim_buf_get_lines(0, first - 1, last, false))
-        vim.list_extend(lines, { "```", "" })
-    else
-        lines = { ("`%s`"):format(path), "" }
-    end
+local function into_prompt(session, lines)
     ui.append_prompt(session, lines)
     ui.show(session)
     vim.cmd("stopinsert")
     vim.cmd("normal! G")
+end
+
+--- Puts context in the prompt. opts.source names one of context.lua's;
+--- without it, it is the file, or the lines first..last, or in a Harbor
+--- listing the files there. opts.ctx: where to read from, when that
+--- isn't the current buffer.
+function M.add(opts)
+    opts = opts or {}
+    local session = M.session()
+    local ctx = opts.ctx or context.capture({ root = session.cwd, first = opts.first, last = opts.last })
+    local lines, why = context.get(opts.source or context.default(ctx), ctx)
+    if not lines then
+        notify(why or "nothing to add", vim.log.levels.WARN)
+        return false
+    end
+    into_prompt(session, lines)
+    return true
+end
+
+--- Puts a prompt file in the prompt.
+function M.prompt(name)
+    local session = M.session()
+    local lines, why = prompts.get(session.cwd, name)
+    if not lines then
+        notify(why, vim.log.levels.WARN)
+        return false
+    end
+    into_prompt(session, lines)
+    return true
+end
+
+-- The buffer context is about when the prompt has the focus: the window
+-- you came from, else the first that isn't the plugin's own.
+local function context_buf(session)
+    local function other(win)
+        if not win or win == 0 or not vim.api.nvim_win_is_valid(win) then return nil end
+        if vim.api.nvim_win_get_config(win).relative ~= "" then return nil end
+        local buf = vim.api.nvim_win_get_buf(win)
+        if (session.view and buf == session.view.buf) or (session.input and buf == session.input.buf) then
+            return nil
+        end
+        return buf
+    end
+    local buf = other(vim.api.nvim_get_current_win()) or other(vim.fn.win_getid(vim.fn.winnr("#")))
+    if buf then return buf end
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        buf = other(win)
+        if buf then return buf end
+    end
+    return vim.api.nvim_get_current_buf()
+end
+
+--- The picker's items: every context source, then every prompt file.
+function M.context_items(session)
+    local items = {}
+    for _, name in ipairs(context.order) do
+        items[#items + 1] = { display = ("%-12s %s"):format(name, context.sources[name].desc), source = name }
+    end
+    for _, item in ipairs(prompts.list(session.cwd)) do
+        items[#items + 1] = {
+            display = ("%-12s %s"):format("prompt", item.name .. (item.scope == "project" and "  (project)" or "")),
+            prompt = item.name,
+        }
+    end
+    return items
+end
+
+--- Lists the context sources and the prompt files, and puts the one you
+--- pick in the prompt. From the prompt it reads the window you came from,
+--- with that buffer's last Visual selection as the selection.
+function M.pick_context(opts)
+    local session = M.session()
+    local buf = context_buf(session)
+    local first, last = opts and opts.first, opts and opts.last
+    if not first then
+        local a, b = vim.api.nvim_buf_get_mark(buf, "<")[1], vim.api.nvim_buf_get_mark(buf, ">")[1]
+        if a > 0 and b >= a then first, last = a, b end
+    end
+    local ctx = context.capture({ buf = buf, root = session.cwd, first = first, last = last })
+    local harbor_row
+    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+        harbor_row = harbor_row or vim.api.nvim_win_get_cursor(win)[1]
+    end
+    if not ctx.first and context.default(ctx) == "harbor" and harbor_row then
+        ctx.first, ctx.last = harbor_row, harbor_row
+    end
+    require("neo.plugins.picker").open({
+        title = " Claude: add to the prompt ",
+        items = M.context_items(session),
+        on_select = function(item)
+            if item.prompt then
+                M.prompt(item.prompt)
+            else
+                M.add({ source = item.source, ctx = ctx })
+            end
+        end,
+    })
 end
 
 --- Opens the working directory's session, or closes it from inside it.
@@ -249,8 +338,20 @@ local COMMANDS = {
     continue = function() M.new({ continue = true }) end,
     stop = function() M.interrupt() end,
     mode = function(args) M.set_mode(args[1]) end,
-    add = function(_, cmd)
-        if cmd.range > 0 then M.add(cmd.line1, cmd.line2) else M.add() end
+    add = function(args, cmd)
+        local first, last
+        if cmd.range > 0 then first, last = cmd.line1, cmd.line2 end
+        M.add({ source = args[1], first = first, last = last })
+    end,
+    context = function(_, cmd)
+        if cmd.range > 0 then
+            M.pick_context({ first = cmd.line1, last = cmd.line2 })
+        else
+            M.pick_context()
+        end
+    end,
+    prompt = function(args)
+        if args[1] then M.prompt(args[1]) else M.pick_context() end
     end,
     allow = function() M.answer("allow") end,
     always = function() M.answer("always") end,
@@ -264,6 +365,10 @@ local function complete(lead, line)
         list = vim.tbl_keys(COMMANDS)
     elseif words[2] == "mode" and #words == 3 then
         list = MODES
+    elseif words[2] == "add" and #words == 3 then
+        list = context.order
+    elseif words[2] == "prompt" and #words == 3 then
+        list = vim.tbl_map(function(item) return item.name end, prompts.list(cwd()))
     end
     local out = {}
     for _, item in ipairs(list) do

@@ -96,6 +96,8 @@ Compilers, language standards, and the workspace are lcclone's own settings, in 
 | `permission_mode` | None | The mode to start in, such as `"plan"` or `"acceptEdits"`. `:Claude mode` changes it |
 | `split` | `"botright vsplit"` | How the transcript window opens |
 | `prompt_height` | `8` | The height of the prompt window |
+| `prompts` | `prompts/` in Neovim's config directory | Where your prompt files for every project live |
+| `anchors` | `false` | Start each conversation's first prompt with the project's anchored files |
 
 See [Claude](plugins/claude.md).
 

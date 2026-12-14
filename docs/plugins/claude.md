@@ -46,6 +46,7 @@ In the transcript:
 | `A` | Allow it, and don't ask again for this kind |
 | `d` | Deny it |
 | `i` | Go to the prompt |
+| `<C-a>` | Add context or a prompt file to the prompt |
 | `]]`, `[[` | Next and previous prompt |
 | `<C-c>` | Interrupt Claude |
 | `q` | Close both windows |
@@ -59,6 +60,7 @@ In the prompt:
 |---|---|---|
 | `:w` | | Send |
 | `<CR>` | Normal | Send |
+| `<C-a>` | Normal, Insert | Add context or a prompt file |
 | `<C-c>` | Normal | Interrupt Claude |
 | `g?` | Normal | List these keys |
 
@@ -73,7 +75,43 @@ In the prompt:
 | `:Claude mode <mode>` | Change the permission mode, such as `plan` or `acceptEdits`. Without a mode, shows it |
 | `:Claude add` | Put a reference to the current file in the prompt |
 | `:'<,'>Claude add` | Put the selected lines in the prompt. `<leader>k` in Visual mode does this |
+| `:Claude add <source>` | Put a named [context source](#context) in the prompt |
+| `:Claude context` | Pick a context source or a prompt file from a list. `<leader>K` does this |
+| `:Claude prompt <name>` | Put a [prompt file](#prompt-files) in the prompt |
 | `:Claude allow`, `always`, `deny` | Answer the waiting tool call from anywhere |
+
+## Context
+
+Context is text about what you're looking at, put in the prompt for you. It lands in the prompt buffer, where you can read and trim it before you send. Nothing is attached out of sight.
+
+| Source | What it adds |
+|---|---|
+| `selection` | The selected lines, in a code block, with their file and line range |
+| `file` | The file's path |
+| `diagnostics` | The file's diagnostics, as `path:line: severity: message` |
+| `workspace` | The diagnostics of every open file |
+| `quickfix` | The quickfix list, the same way |
+| `anchors` | The project's [anchored](anchor.md) files, as paths |
+| `harbor` | The files on the cursor line or the selected lines of a [Harbor](harbor.md) listing |
+| `diff` | `git diff` of the working tree |
+| `staged` | `git diff` of what's staged |
+
+Paths are sent rather than contents wherever Claude can read the file itself. A list or diff longer than 400 lines is cut, and says by how much. A source with nothing to add says why and changes nothing.
+
+`:Claude add` without a source means the file, the selected lines when you give a range, or the files in a Harbor listing.
+
+`<leader>K`, `:Claude context`, and `<C-a>` in the prompt or transcript open a picker of every source and prompt file. From the prompt, the picker reads the window you came from, and `selection` means that file's last Visual selection.
+
+With the `anchors` option on, each conversation's first prompt starts with the project's anchored files.
+
+## Prompt files
+
+A prompt file holds a prompt you reuse, such as review instructions. Its name is the file's name without the extension.
+
+- A project's prompt files live in `.claude/prompts/` under the project.
+- Yours for every project live in `prompts/` in Neovim's config directory. The `prompts` option moves that.
+
+A project's file wins over a global one of the same name. `:Claude prompt <name>` adds one to the prompt, with completion, and the context picker lists them all.
 
 ## Permissions
 

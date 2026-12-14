@@ -238,6 +238,7 @@ local function transcript_keys(session)
         { "A", function() claude().answer("always", pending_tool(session)) end, desc = "Allow, and don't ask again" },
         { "d", function() claude().answer("deny", pending_tool(session)) end, desc = "Deny the tool call" },
         { "i", function() M.show(session) end, desc = "Go to the prompt" },
+        { "<C-a>", function() claude().pick_context() end, desc = "Add context or a prompt file" },
         { "]]", function() jump(session, true) end, desc = "Next prompt" },
         { "[[", function() jump(session, false) end, desc = "Previous prompt" },
         { "<C-c>", function() claude().interrupt() end, desc = "Interrupt Claude" },
@@ -249,6 +250,7 @@ end
 local function prompt_keys(session)
     return {
         { "<CR>", function() vim.cmd("write") end, desc = "Send (as :w does)" },
+        { "<C-a>", function() claude().pick_context() end, mode = { "n", "i" }, desc = "Add context or a prompt file" },
         { "<C-c>", function() claude().interrupt() end, desc = "Interrupt Claude" },
         { "g?", function(view) view:help() end, desc = "Show these keys" },
     }

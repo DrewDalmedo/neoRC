@@ -18,6 +18,12 @@ M.defaults = {
     split = "botright vsplit",
     -- The height of the prompt window under it.
     prompt_height = 8,
+    -- Where your prompt files for every project live (see prompts.lua).
+    -- nil: prompts/ in Neovim's config directory.
+    prompts = nil,
+    -- Start every conversation with the project's anchored files, as
+    -- paths at the top of its first prompt.
+    anchors = false,
 }
 
 M.options = nil
@@ -55,6 +61,8 @@ local function check(opts)
         assert(type(opts.split) == "string", "split: an Ex command")
         assert(type(opts.prompt_height) == "number" and opts.prompt_height >= 1,
             "prompt_height: a number")
+        assert(type(opts.prompts) == "string", "prompts: a directory")
+        assert(type(opts.anchors) == "boolean", "anchors: true or false")
     end)
     if not ok then
         error("claude: bad option " .. tostring(err):gsub("^.-:%d+: ", ""), 0)
@@ -74,6 +82,7 @@ function M.setup(opts)
     else
         merged.cmd = { expand(merged.cmd) }
     end
+    merged.prompts = vim.fs.normalize(merged.prompts or vim.fs.joinpath(vim.fn.stdpath("config"), "prompts"))
     check(merged)
     M.options = merged
     return merged

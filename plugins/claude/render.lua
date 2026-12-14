@@ -90,6 +90,8 @@ local function input_lines(tool, detail)
         body(input.new_string, "+ ", "ClaudeAdd")
     elseif tool.name == "Write" and type(input.content) == "string" then
         body(input.content, "+ ", "ClaudeAdd")
+    elseif tool.name == "ExitPlanMode" and type(input.plan) == "string" then
+        body(input.plan, "")
     elseif type(input.questions) == "table" then
         for _, question in ipairs(input.questions) do
             detail(tostring(question.question or ""), "ClaudeCommand")
@@ -159,7 +161,11 @@ local function tool_lines(session, tool, add)
     input_lines(tool, detail)
     if pending then
         local always = permission.suggestions and #permission.suggestions > 0
-        detail(always and "a allow · A always allow · d deny" or "a allow · d deny", "ClaudeAsk")
+        local hint = always and "a allow · A always allow · d deny" or "a allow · d deny"
+        if tool.name == "Edit" or tool.name == "Write" or tool.name == "ExitPlanMode" then
+            hint = hint .. " · <CR> change it first"
+        end
+        detail(hint, "ClaudeAsk")
     end
     if tool.result and tool.result ~= "" and (tool.is_error or not QUIET[tool.name]) then
         local lines, more = capped(result_lines(tool), MAX_RESULT_LINES)

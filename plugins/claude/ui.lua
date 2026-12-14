@@ -206,6 +206,8 @@ end
 
 local function open_file(session)
     local block = block_at_cursor(session)
+    -- A waiting edit or plan opens to be changed first.
+    if block and require("neo.plugins.claude.review").open(session, block) then return end
     local input = block and block.kind == "tool" and block.input or {}
     local path = input.file_path or input.notebook_path
     if type(path) ~= "string" then
@@ -296,7 +298,7 @@ end
 local function transcript_keys(session)
     return {
         { "<Tab>", function() toggle(session) end, desc = "Expand or collapse a tool call or thinking" },
-        { "<CR>", function() open_file(session) end, desc = "Open the tool call's file" },
+        { "<CR>", function() open_file(session) end, desc = "Open the tool call's file, or a waiting edit or plan to change it first" },
         { "a", function() claude().answer("allow", pending_tool(session), session) end, desc = "Allow the tool call" },
         { "A", function() claude().answer("always", pending_tool(session), session) end, desc = "Allow, and don't ask again" },
         { "d", function() claude().answer("deny", pending_tool(session), session) end, desc = "Deny the tool call" },

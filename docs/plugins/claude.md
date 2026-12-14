@@ -41,10 +41,11 @@ In the transcript:
 | Key | Action |
 |---|---|
 | `<Tab>` | Expand or collapse a tool call or thinking |
-| `<CR>` | Open the tool call's file |
+| `<CR>` | Open the tool call's file. On a waiting edit or plan, [open it to change](#changing-an-edit-or-a-plan-first) |
 | `a` | Allow the waiting tool call |
 | `A` | Allow it, and don't ask again for this kind |
 | `d` | Deny it |
+| `D` | Deny it, and type why. Claude sees the reason |
 | `i` | Go to the prompt |
 | `r` | Send the prompt under the cursor again, from where it was |
 | `e` | Edit the prompt under the cursor, then send it from where it was |
@@ -78,9 +79,11 @@ In the prompt:
 | `:Claude add` | Put a reference to the current file in the prompt |
 | `:'<,'>Claude add` | Put the selected lines in the prompt. `<leader>k` in Visual mode does this |
 | `:Claude add <source>` | Put a named [context source](#context) in the prompt |
-| `:Claude context` | Pick a context source or a prompt file from a list. `<leader>K` does this |
+| `:Claude context` | Pick a context source or a prompt file from a list. `<leader>kc` does this |
 | `:Claude prompt <name>` | Put a [prompt file](#prompt-files) in the prompt |
 | `:Claude allow`, `always`, `deny` | Answer the waiting tool call from anywhere |
+| `:Claude agents` | List every [agent](#agents) with its state. `<leader>ka` does this |
+| `:Claude queue` | Open the [permission queue](#the-permission-queue). `<leader>kq` does this |
 | `:Claude changes` | Open the last turn's changed hunks in quickfix |
 | `:Claude review [ref\|file]` | Ask for a [review](#reviews) as findings. With a range, of those lines |
 | `:Claude findings` | Reopen the review's findings. `:Claude findings clear` removes them |
@@ -105,7 +108,7 @@ Paths are sent rather than contents wherever Claude can read the file itself. A 
 
 `:Claude add` without a source means the file, the selected lines when you give a range, or the files in a Harbor listing.
 
-`<leader>K`, `:Claude context`, and `<C-a>` in the prompt or transcript open a picker of every source and prompt file. From the prompt, the picker reads the window you came from, and `selection` means that file's last Visual selection.
+`<leader>kc`, `:Claude context`, and `<C-a>` in the prompt or transcript open a picker of every source and prompt file. From the prompt, the picker reads the window you came from, and `selection` means that file's last Visual selection.
 
 With the `anchors` option on, each conversation's first prompt starts with the project's anchored files.
 
@@ -156,11 +159,72 @@ Claude can ask your Neovim questions while it works, through an MCP server the p
 | `lsp` | From the language server: definition, references, or hover at a position, or a file's symbols |
 | `quickfix` | The quickfix list |
 
-All five only read, so Claude calls them without asking. They report file buffers only: never a transcript, a prompt, a terminal, or another view. `diagnostics` and `lsp` know only the files open in Neovim.
+These five only read, so Claude calls them without asking. They report file buffers only: never a transcript, a prompt, a terminal, or another view. `diagnostics` and `lsp` know only the files open in Neovim.
+
+Four more change what you see, so each asks for permission like any other tool call, until you allow it for the session with `A`:
+
+| Tool | What it does |
+|---|---|
+| `set_quickfix` | Adds a quickfix list titled with the agent's name. Your own list stays under it (`:colder`) |
+| `set_diagnostics` | Marks findings on their lines, from the source `Claude (<agent>)`. `:Claude findings clear` removes them |
+| `open` | Shows a file at a line in a file window, without moving your cursor out of the window you're in |
+| `ask` | Opens a buffer along the bottom with Claude's question above it, and its draft in it if it sent one. `:w` sends your text back. Closing it tells Claude you didn't answer |
 
 So you can say "fix the error I'm looking at" or "what calls this function" without pasting anything. The `tools` option turns the server off.
 
 The server is a second, short-lived Neovim that Claude Code starts and that passes each call back to yours. Nothing listens on the network.
+
+## Agents
+
+Each working directory has its own agent: its own conversation and Claude Code process. Open another project's `:Claude` and its transcript and prompt take over the same two windows, while the first agent keeps working.
+
+`:Claude agents` (`<leader>ka`) lists them all with their state:
+
+| State | Meaning |
+|---|---|
+| `needs you` | A tool call or a question is waiting for an answer |
+| `working` | A turn is running |
+| `done` | A turn ended while its transcript wasn't on screen |
+| `idle` | Nothing is running and nothing is unread |
+| `failed` | Claude Code exited with an error |
+| `stopped` | Known from an earlier Neovim, and not running in this one |
+
+`<CR>` opens an agent. `<C-x>` forgets one that isn't running.
+
+When any agent needs you, every window's statusline says so after the file name: `1 needs you`, `2 need you`. The Projects picker shows a project's agent's state after its name when it isn't idle.
+
+The list is saved in `neo/claude.json` in Neovim's data directory, with each agent's directory and Claude session id. No process outlives Neovim, but opening a `stopped` agent picks its conversation up with your next prompt. The earlier messages aren't shown. The `agents_file` option moves the file.
+
+## The permission queue
+
+`:Claude queue` (`<leader>kq`) opens one buffer along the bottom listing every tool call that is waiting, across all agents:
+
+```text
+neo      Edit  plugins/claude/ui.lua
+firmware Bash  make flash
+```
+
+| Key | Action |
+|---|---|
+| `a` | Allow |
+| `A` | Allow, and don't ask again for this kind |
+| `d` | Deny |
+| `D` | Deny, and type why |
+| `<CR>` | Go to that agent's transcript, with the call opened |
+| `q` | Close |
+
+`a`, `A`, `d`, and `D` act on the line under the cursor, or on every line of a Visual selection. The buffer redraws itself as calls arrive and are answered.
+
+## Changing an edit or a plan first
+
+Press `<CR>` on a waiting `Edit` or `Write` in the transcript. It opens in a tab page of its own as two windows in diff mode: the file as it is on the left, and on the right what Claude would make it, which you can edit. `]c` and `[c` move between the changes.
+
+- `:w` allows the call with the text as you left it. Claude is told you changed its edit.
+- `:q` or `:tabclose` leaves the call waiting, to allow or deny as usual.
+
+When Claude's old text is in the file exactly once, the whole file is shown, and you can change any line of it. Otherwise only the two strings are shown and you can change the new one.
+
+A waiting plan (`ExitPlanMode`) opens the same way, as one buffer holding the plan. `:w` approves the plan as you rewrote it, and Claude works from your version.
 
 ## Permissions
 

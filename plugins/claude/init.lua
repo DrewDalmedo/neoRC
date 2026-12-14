@@ -265,6 +265,17 @@ function M.review(opts)
     end)
 end
 
+--- Allows a waiting tool call with `input` in place of what Claude asked
+--- to run it with.
+function M.answer_with(tool, input, session)
+    session = session or M.session()
+    local done = session:answer(tool, "allow", input)
+    if done then tool.changed = true end
+    ui.refresh(session)
+    registry.touch()
+    return done
+end
+
 --- Starts a fresh conversation. opts.continue: pick up the directory's
 --- most recent one instead (its earlier messages aren't shown).
 function M.new(opts)

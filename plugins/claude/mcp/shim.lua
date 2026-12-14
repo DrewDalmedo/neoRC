@@ -12,6 +12,8 @@
 local address = os.getenv("NEO_CLAUDE_SERVER") or ""
 local agent = os.getenv("NEO_CLAUDE_AGENT") or ""
 
+local POLL_MS = 250
+
 local chan
 
 local function connect()
@@ -70,7 +72,16 @@ while true do
             local json, err = editor("list_json", agent)
             if json then result(msg.id, json) else failure(msg.id, -32000, err) end
         elseif method == "tools/call" then
-            local json, err = editor("call_json", params.name, params.arguments or vim.empty_dict(), agent)
+            local json, err = editor("start_json", params.name, params.arguments or vim.empty_dict(), agent)
+            -- "?ticket": the tool is waiting for the user. Ask again
+            -- until it has its answer.
+            while json and json:sub(1, 1) == "?" do
+                local ticket = json:sub(2)
+                vim.wait(POLL_MS)
+                json, err = editor("poll_json", ticket)
+                if json == "" then json = "?" .. ticket end
+            end
+            if json and json:sub(1, 1) == "=" then json = json:sub(2) end
             result(msg.id, json or tool_error(err))
         else
             failure(msg.id, -32601, "no such method: " .. tostring(method))

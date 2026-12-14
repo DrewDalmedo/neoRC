@@ -146,19 +146,31 @@ local SEVERITY = {
 }
 local QF_TYPE = { error = "E", warning = "W", info = "I" }
 
--- path -> diagnostics, for files that aren't loaded yet.
+-- owner -> path -> diagnostics, kept for files that aren't loaded yet.
+-- The review is one owner; each agent that sets diagnostics is another,
+-- with a namespace of its own.
+local REVIEW = "review"
 local waiting = {}
 local findings_list
 
+local function namespace(owner)
+    if owner == REVIEW then return M.ns end
+    return vim.api.nvim_create_namespace("neo.claude.findings." .. owner)
+end
+
 local function place(buf)
-    local list = waiting[vim.fs.normalize(vim.api.nvim_buf_get_name(buf))]
-    if not list then return end
-    local last = vim.api.nvim_buf_line_count(buf) - 1
-    local out = {}
-    for _, d in ipairs(list) do
-        out[#out + 1] = vim.tbl_extend("force", d, { lnum = math.min(d.lnum, last) })
+    local name = vim.fs.normalize(vim.api.nvim_buf_get_name(buf))
+    for owner, paths in pairs(waiting) do
+        local list = paths[name]
+        if list then
+            local last = vim.api.nvim_buf_line_count(buf) - 1
+            local out = {}
+            for _, d in ipairs(list) do
+                out[#out + 1] = vim.tbl_extend("force", d, { lnum = math.min(d.lnum, last) })
+            end
+            vim.diagnostic.set(namespace(owner), buf, out)
+        end
     end
-    vim.diagnostic.set(M.ns, buf, out)
 end
 
 --- Findings out of a review's answer: the structured ones, or the
@@ -194,29 +206,52 @@ end
 --- Shows findings ({ path, line, severity, message }) as diagnostics and
 --- as a quickfix list, replacing the last ones.
 function M.set_findings(root, findings)
-    M.clear_findings()
-    local items = {}
-    for _, f in ipairs(findings) do
-        local path = absolute(root, f.path)
-        waiting[path] = waiting[path] or {}
-        table.insert(waiting[path], {
-            lnum = f.line - 1, col = 0, message = f.message,
-            severity = SEVERITY[f.severity] or SEVERITY.warning, source = "Claude",
-        })
-        items[#items + 1] = { filename = path, lnum = f.line, text = f.message, type = QF_TYPE[f.severity] or "W" }
-    end
-    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-        if vim.api.nvim_buf_is_loaded(buf) then place(buf) end
-    end
+    local items = M.set_diagnostics(REVIEW, root, findings)
     if #items > 0 then
         findings_list = set_list(findings_list, FINDINGS_TITLE, items)
     end
     return #items
 end
 
-function M.clear_findings()
-    waiting = {}
-    vim.diagnostic.reset(M.ns)
+--- Shows findings as diagnostics under `owner`, replacing that owner's
+--- last ones. source: what the diagnostics say they're from. Returns the
+--- same findings as quickfix items.
+function M.set_diagnostics(owner, root, findings, source)
+    M.clear_findings(owner)
+    local paths, items = {}, {}
+    for _, f in ipairs(findings) do
+        local path = absolute(root, f.path)
+        paths[path] = paths[path] or {}
+        table.insert(paths[path], {
+            lnum = math.max((tonumber(f.line) or 1) - 1, 0), col = 0, message = f.message,
+            severity = SEVERITY[f.severity] or SEVERITY.warning, source = source or "Claude",
+        })
+        items[#items + 1] = {
+            filename = path, lnum = math.max(tonumber(f.line) or 1, 1), text = f.message,
+            type = QF_TYPE[f.severity] or "W",
+        }
+    end
+    waiting[owner] = paths
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.api.nvim_buf_is_loaded(buf) then place(buf) end
+    end
+    return items
+end
+
+--- Adds or replaces a quickfix list of an owner's own. Returns its id.
+function M.set_list(id, title, items)
+    return set_list(id, title, items)
+end
+
+--- Removes an owner's diagnostics, or everyone's without one.
+function M.clear_findings(owner)
+    for name in pairs(waiting) do
+        if not owner or name == owner then
+            vim.diagnostic.reset(namespace(name))
+            waiting[name] = nil
+        end
+    end
+    if not owner or owner == REVIEW then vim.diagnostic.reset(M.ns) end
 end
 
 function M.show_findings()

@@ -8,9 +8,18 @@
 --   lsp          definition, references, hover, or symbols at a position
 --   quickfix     the quickfix list
 --
--- All five only read, so Claude may call them without asking. Only file
--- buffers are ever reported: no transcripts, prompts, terminals, or other
--- views.
+-- Those five only read, so Claude may call them without asking. Only
+-- file buffers are ever reported: no transcripts, prompts, terminals, or
+-- other views.
+--
+--   set_quickfix     a quickfix list of the agent's own
+--   set_diagnostics  diagnostics in the agent's own namespace
+--   open             a file at a line, in a file window, without taking
+--                    the focus
+--   ask              a question or a draft in a buffer you answer with :w
+--
+-- These four change what you see, so each asks first, like any tool that
+-- needs permission.
 --
 -- Each tool's description is sent to Claude with every turn, so they are
 -- few and short.
@@ -19,6 +28,7 @@ local context = require("neo.plugins.claude.context")
 local M = {}
 
 M.SERVER = "neovim"
+M.PENDING = "\0pending"
 M.MAX_LINES = 2000
 M.LSP_TIMEOUT_MS = 3000
 
@@ -248,6 +258,124 @@ local function lsp(args, root)
     return #lines > 0 and table.concat(lines, "\n") or "Nothing found."
 end
 
+-- The writing tools ---------------------------------------------------------
+
+local function agent_name(agent)
+    local known = require("neo.plugins.claude.registry").get(agent)
+    return known and known.name or "Claude"
+end
+
+local function entries(args)
+    if type(args.items) ~= "table" then return nil, "items is required: a list" end
+    local list = {}
+    for _, item in ipairs(args.items) do
+        if type(item) == "table" and type(item.path) == "string" then
+            list[#list + 1] = {
+                path = item.path,
+                line = math.max(tonumber(item.line) or 1, 1),
+                severity = item.severity,
+                message = tostring(item.message or item.text or ""),
+            }
+        end
+    end
+    return list
+end
+
+local function set_quickfix(args, root, agent)
+    local list, err = entries(args)
+    if not list then return nil, err end
+    local results = require("neo.plugins.claude.results")
+    local items = {}
+    for _, entry in ipairs(list) do
+        items[#items + 1] = { filename = absolute(root, entry.path), lnum = entry.line, text = entry.message }
+    end
+    local info = agents[agent] or {}
+    agents[agent] = info
+    local title = ("Claude (%s)%s"):format(agent_name(agent),
+        type(args.title) == "string" and args.title ~= "" and (": " .. args.title) or "")
+    info.quickfix = results.set_list(info.quickfix, title, items)
+    return ("Set a quickfix list of %d entr%s. The user's earlier list is kept under it."):format(#items, #items == 1 and "y" or "ies")
+end
+
+local function set_diagnostics(args, root, agent)
+    local list, err = entries(args)
+    if not list then return nil, err end
+    local results = require("neo.plugins.claude.results")
+    results.set_diagnostics("agent:" .. agent, root, list, "Claude (" .. agent_name(agent) .. ")")
+    return ("Set %d diagnostic%s, replacing the ones you set before."):format(#list, #list == 1 and "" or "s")
+end
+
+local function open(args, root)
+    if type(args.path) ~= "string" then return nil, "path is required" end
+    local path = absolute(root, args.path)
+    if vim.fn.filereadable(path) ~= 1 then return nil, args.path .. " doesn't exist" end
+    local current = vim.api.nvim_get_current_win()
+    local target
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        if win ~= current and vim.api.nvim_win_get_config(win).relative == ""
+            and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "" and not vim.wo[win].winfixbuf then
+            target = win
+            break
+        end
+    end
+    local ok, failure = pcall(function()
+        if not target then
+            -- (the only file window is the one being typed in: beside it)
+            vim.cmd("topleft vnew")
+            target = vim.api.nvim_get_current_win()
+        end
+        vim.api.nvim_win_call(target, function()
+            vim.cmd("edit " .. vim.fn.fnameescape(path))
+            local line = math.min(math.max(tonumber(args.line) or 1, 1), vim.api.nvim_buf_line_count(0))
+            vim.api.nvim_win_set_cursor(0, { line, 0 })
+            vim.cmd("normal! zz")
+        end)
+    end)
+    if vim.api.nvim_win_is_valid(current) then vim.api.nvim_set_current_win(current) end
+    if not ok then return nil, tostring(failure):match("E%d+:.*") or tostring(failure) end
+    return ("Showing %s%s."):format(args.path, args.line and (" at line " .. args.line) or "")
+end
+
+local asks = 0
+
+-- (answers later: see M.start_json)
+local function ask(args, _, agent, resolve)
+    if type(args.question) ~= "string" or vim.trim(args.question) == "" then return nil, "question is required" end
+    asks = asks + 1
+    local question = vim.trim(args.question)
+    local first = question:match("^[^\n]*")
+    local lines = type(args.draft) == "string" and vim.split(args.draft, "\n", { plain = true }) or { "" }
+    require("neo.plugins.claude.review").editor({
+        name = ("claude-ask://%d"):format(asks),
+        lines = lines,
+        where = "split",
+        filetype = "markdown",
+        title = ("%s asks: %s · :w answers"):format(agent_name(agent), first),
+        on_submit = function(text)
+            resolve(vim.trim(text) ~= "" and text or "(the user sent an empty answer)")
+        end,
+        on_cancel = function()
+            resolve("The user closed the question without answering.")
+        end,
+    })
+    vim.notify(("claude: %s asks: %s (answer in the window below, with :w)"):format(agent_name(agent), question))
+    return M.PENDING
+end
+
+local ITEMS = {
+    type = "array",
+    items = {
+        type = "object",
+        properties = {
+            path = { type = "string" },
+            line = { type = "integer" },
+            message = { type = "string" },
+            severity = { type = "string", enum = { "error", "warning", "info" } },
+        },
+        required = { "path", "line", "message" },
+    },
+}
+
 local function schema(properties, required)
     return {
         type = "object",
@@ -294,6 +422,34 @@ M.tools = {
         inputSchema = schema({}),
         run = quickfix,
     },
+    {
+        name = "set_quickfix",
+        description = "Give the user a list of places to step through in Neovim's quickfix list: findings, or the sites of a change.",
+        inputSchema = schema({ title = { type = "string" }, items = ITEMS }, { "items" }),
+        run = set_quickfix,
+        writes = true,
+    },
+    {
+        name = "set_diagnostics",
+        description = "Mark findings on the lines they are about, as diagnostics in the user's Neovim. Replaces the ones you set before; an empty list clears them.",
+        inputSchema = schema({ items = ITEMS }, { "items" }),
+        run = set_diagnostics,
+        writes = true,
+    },
+    {
+        name = "open",
+        description = "Show the user a file at a line in their Neovim, without taking the cursor from where they are typing.",
+        inputSchema = schema({ path = PATH, line = { type = "integer" } }, { "path" }),
+        run = open,
+        writes = true,
+    },
+    {
+        name = "ask",
+        description = "Ask the user something that needs a written answer, or hand them a draft to edit. It opens in a buffer; what they save is returned. Waits for them.",
+        inputSchema = schema({ question = { type = "string" }, draft = { type = "string" } }, { "question" }),
+        run = ask,
+        writes = true,
+    },
 }
 
 --- The names Claude Code knows the tools by, for --allowedTools.
@@ -305,11 +461,14 @@ function M.allowed()
     return names
 end
 
---- Runs a tool. Returns its text, or nil and an error.
-function M.call(name, args, agent)
+--- Runs a tool. Returns its text, or nil and an error. A tool that waits
+--- for you returns M.PENDING and calls resolve(text, err) when it has its
+--- answer.
+function M.call(name, args, agent, resolve)
     for _, tool in ipairs(M.tools) do
         if tool.name == name then
-            local ok, text, err = pcall(tool.run, type(args) == "table" and args or {}, root_of(agent), agent)
+            local ok, text, err = pcall(tool.run, type(args) == "table" and args or {}, root_of(agent), agent,
+                resolve or function() end)
             if not ok then return nil, tostring(text) end
             return text, err
         end
@@ -327,12 +486,42 @@ function M.list_json()
     return vim.json.encode({ tools = list })
 end
 
-function M.call_json(name, args, agent)
-    local text, err = M.call(name, args, agent)
+local function result_json(text, err)
     return vim.json.encode({
         content = { { type = "text", text = text or err or "failed" } },
         isError = text == nil or nil,
     })
+end
+
+function M.call_json(name, args, agent)
+    return result_json(M.call(name, args, agent))
+end
+
+-- A tool that waits for you can't hold the shim's request open, since
+-- that would hold this Neovim. So a call either answers at once or gives
+-- a ticket, which the shim asks about until the answer is there.
+local tickets, last_ticket = {}, 0
+
+--- Starts a call: "=" and the result's JSON, or "?" and a ticket.
+function M.start_json(name, args, agent)
+    last_ticket = last_ticket + 1
+    local ticket = tostring(last_ticket)
+    tickets[ticket] = false
+    local text, err = M.call(name, args, agent, function(answer, failure)
+        if tickets[ticket] == false then tickets[ticket] = result_json(answer, failure) end
+    end)
+    if text == M.PENDING then return "?" .. ticket end
+    tickets[ticket] = nil
+    return "=" .. result_json(text, err)
+end
+
+--- The result of a ticket, or "" while there is none yet.
+function M.poll_json(ticket)
+    local json = tickets[ticket]
+    if json == nil then return result_json(nil, "that call is gone") end
+    if json == false then return "" end
+    tickets[ticket] = nil
+    return json
 end
 
 --- Writes the --mcp-config file for one agent's process, and returns its

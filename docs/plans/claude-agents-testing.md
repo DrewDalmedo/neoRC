@@ -6,19 +6,19 @@ Where the build differs from the plan, the section says so under "Differs from t
 
 ## Phase 1: context in
 
-Built: `context.lua`, `prompts.lua`, `:Claude add <source>`, `:Claude context`, `:Claude prompt <name>`, `<leader>K`, and `<C-a>` in the prompt and the transcript. Docs: [Context](../plugins/claude.md#context).
+Built: `context.lua`, `prompts.lua`, `:Claude add <source>`, `:Claude context`, `:Claude prompt <name>`, `<leader>kc`, and `<C-a>` in the prompt and the transcript. Docs: [Context](../plugins/claude.md#context).
 
 Try:
 
 1. In a file with LSP errors, `:Claude add diagnostics`. Check the lines read as `path:line: severity: message` and that the paths are relative to the project.
 2. Run `:make` on something that fails, then `:Claude add quickfix`.
-3. Select lines, press `<leader>K`, and pick `selection`. Then from the prompt press `<C-a>` and pick `selection` again: it should add the same lines, from the window you came from.
+3. Select lines, press `<leader>kc`, and pick `selection`. Then from the prompt press `<C-a>` and pick `selection` again: it should add the same lines, from the window you came from.
 4. In a Harbor listing, select a few lines and press `<leader>k`. It should add those paths, directories with a trailing `/`.
 5. With changes in a repository, `:Claude add diff`, then stage some and `:Claude add staged`.
 6. Make `.claude/prompts/review.md` in a project and `prompts/explain.md` in the config directory. Check `:Claude prompt <Tab>` completes both and the picker lists both.
 7. Set `anchors = true` in the `claude` section of `overrides.lua`. The first prompt of a conversation should start with the anchored paths, and later ones should not.
 
-Decide: whether `<leader>K` and `<C-a>` are the right keys, and which sources you never reach for.
+Decide: whether `<leader>kc` and `<C-a>` are the right keys, and which sources you never reach for.
 
 Differs from the plan:
 
@@ -92,3 +92,37 @@ Not checked:
 - A real language server. The `lsp` tool is tested against a small stand-in server, so clangd's answers on your code are the real test. A server that answers slowly holds your Neovim for up to three seconds per call.
 - Windows: the shim connects to a named pipe there, which is the same call but has never run.
 - Whether Claude chooses these tools unprompted on real work, or needs a nudge in `CLAUDE.md`.
+
+## Phases 4 and 5: agents, the queue, and changing an edit first
+
+Built: `registry.lua`, `queue.lua`, `review.lua`, the four writing tools in `mcp.lua`, `:Claude agents`, `:Claude queue`, `<leader>ka`, `<leader>kq`, `D` to deny with a reason, and `<CR>` on a waiting edit or plan. `<leader>K` from phase 1 became `<leader>kc`, as choice 12 decided. Docs: [Agents](../plugins/claude.md#agents), [The permission queue](../plugins/claude.md#the-permission-queue), [Changing an edit or a plan first](../plugins/claude.md#changing-an-edit-or-a-plan-first).
+
+Checked against the real CLI (2.1.346):
+
+- An `Edit` allowed with changed text wrote the changed text, including a line added somewhere else in the file. Claude's tool result said "The user modified your proposed changes before accepting them". This removes the plan's risk about changed edit input.
+- A plan approved with different text came back to Claude as "Approved Plan (edited by user)", and its next edit followed the rewritten plan, not its own.
+
+Try:
+
+1. Start an agent in two projects, each on something that needs permission. Check the statusline says `2 need you` in every window, then `<leader>kq`, select both lines, and `a`.
+2. `<leader>ka` while one agent works off screen. When it finishes it should read `done`, and `idle` once you've opened it.
+3. Ask for an edit, press `<CR>` on it, change a line Claude didn't touch as well as one it did, and `:w`. Check the file has your version.
+4. `:Claude mode plan`, ask for a plan, `<CR>` on the waiting plan, rewrite a step, `:w`. Check Claude does your step.
+5. `D` on a waiting call, with a reason. Check Claude's next message responds to the reason.
+6. Ask Claude to "put the places that need changing in my quickfix list" and to "ask me which name I prefer, in a buffer". Each asks permission the first time.
+7. Quit Neovim, start it again, `<leader>ka`, open a `stopped` agent, and send a prompt that depends on the old conversation.
+
+Decide: whether `<leader>k` being slower (it now waits for `'timeoutlen'`, because it is a prefix) is acceptable. The alternative from choice 12 keeps it instant and moves the rest to `<leader>j`.
+
+Differs from the plan:
+
+- The Projects picker shows the state after a project's name, as text (`[working]`), not as a column.
+- The edit pair opens in a tab page of its own, since the transcript's window is too narrow for two files side by side.
+- Denying with a reason is `D`. Plain `d` still denies at once.
+- `ask` opens its buffer without taking the focus, and notifies you.
+
+Not checked:
+
+- The four writing tools against the real CLI. They are tested through the shim with the test playing Claude Code, including `ask` waiting for an answer, but real Claude hasn't called them here.
+- How long Claude Code will wait on `ask` before it gives up on the tool call.
+- Two Neovims writing the saved agent list at once. The last one to write wins for an agent they share.

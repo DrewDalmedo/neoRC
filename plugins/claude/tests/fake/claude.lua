@@ -96,6 +96,42 @@ local function write_turn()
     result()
 end
 
+-- Asks to use a tool and returns the answer: behavior, updatedInput, message.
+local function permission(name, input)
+    local id = "toolu_" .. name .. turns
+    stream({ type = "message_start", message = { id = "msg_tool_" .. turns } })
+    stream({ type = "content_block_start", index = 0, content_block = { type = "tool_use", id = id, name = name } })
+    emit({ type = "assistant", message = { id = "msg_tool_" .. turns, content = { { type = "tool_use", id = id, name = name, input = input } } } })
+    emit({
+        type = "control_request", request_id = "req_" .. turns,
+        request = { subtype = "can_use_tool", tool_name = name, tool_use_id = id, input = input },
+    })
+    local reply
+    repeat reply = read() until reply.type == "control_response"
+    local answer = reply.response.response
+    emit({ type = "user", message = { role = "user", content = { {
+        type = "tool_result", tool_use_id = id,
+        content = answer.behavior == "allow" and "ok" or answer.message, is_error = answer.behavior ~= "allow",
+    } } } })
+    return answer
+end
+
+local function edit_turn()
+    local path = vim.fs.normalize(vim.fn.getcwd()) .. "/calc.lua"
+    local answer = permission("Edit", { file_path = path, old_string = "    return a - b", new_string = "    return a + b", replace_all = false })
+    local input = answer.updatedInput or {}
+    say(("behavior=%s old=[%s] new=[%s]"):format(answer.behavior,
+        tostring(input.old_string):gsub("\n", "|"), tostring(input.new_string):gsub("\n", "|")))
+    result()
+end
+
+local function plan_turn()
+    local answer = permission("ExitPlanMode", { plan = "1. Do this\n2. Do that", planFilePath = "/tmp/plan.md" })
+    local input = answer.updatedInput or {}
+    say(("behavior=%s plan=[%s] file=%s"):format(answer.behavior, tostring(input.plan):gsub("\n", "|"), tostring(input.planFilePath)))
+    result()
+end
+
 local function slow_turn()
     stream({ type = "message_start", message = { id = "msg_slow_" .. turns } })
     stream({ type = "content_block_start", index = 0, content_block = { type = "text", text = "" } })
@@ -119,6 +155,10 @@ while true do
         local text = msg.message.content
         if text:find("write", 1, true) then
             write_turn()
+        elseif text:find("edit", 1, true) then
+            edit_turn()
+        elseif text:find("plan", 1, true) then
+            plan_turn()
         elseif text:find("slow", 1, true) then
             slow_turn()
         elseif text:find("crash", 1, true) then

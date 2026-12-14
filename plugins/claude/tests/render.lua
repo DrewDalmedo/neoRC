@@ -65,10 +65,10 @@ return function(t)
         "Claude", "",
         "? Edit  /elsewhere/b.lua  (needs permission)",
         "    - a", "    - b", "    + c",
-        "    a allow · A always allow · d deny",
+        "    a allow · A always allow · d deny · <CR> change it first",
     })
     edit.permission.suggestions = nil
-    t.eq("no always without suggested rules", render.render(s).lines[7], "    a allow · d deny")
+    t.eq("no always without suggested rules", render.render(s).lines[7], "    a allow · d deny · <CR> change it first")
     edit.permission.state = "denied"
     edit.done = true
     edit.permission.state = "pending"

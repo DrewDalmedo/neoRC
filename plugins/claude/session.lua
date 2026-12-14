@@ -44,6 +44,10 @@ function Session:reset()
     self.model = nil
     self.cost = nil
     self.requests = 0
+    -- The files this turn changed: { path, hunks }, in order.
+    self.changes = {}
+    -- The id of Claude's latest message: where a later prompt forks from.
+    self.at = nil
 end
 
 function Session:send(msg)
@@ -132,6 +136,7 @@ end
 -- A finished block. Text that was streamed is already there.
 local function on_assistant(self, msg)
     if msg.parent_tool_use_id then return end
+    if msg.uuid then self.at = msg.uuid end
     local message = msg.message or {}
     for _, part in ipairs(message.content or {}) do
         if part.type == "tool_use" then
@@ -166,12 +171,23 @@ local function on_user(self, msg)
     if msg.parent_tool_use_id then return end
     local content = msg.message and msg.message.content
     if type(content) ~= "table" then return end
+    -- An edit's result says where in the file it landed.
+    local detail = type(msg.tool_use_result) == "table" and msg.tool_use_result or nil
     for _, part in ipairs(content) do
         local tool = part.type == "tool_result" and self.tools[part.tool_use_id]
         if tool then
             tool.result = result_text(part.content)
             tool.is_error = part.is_error == true
             tool.done = true
+            if detail and not tool.is_error and type(detail.filePath) == "string"
+                and type(detail.structuredPatch) == "table" then
+                self.changes[#self.changes + 1] = {
+                    path = detail.filePath,
+                    tool = tool.name,
+                    hunks = detail.structuredPatch,
+                    created = detail.type == "create" or nil,
+                }
+            end
         end
     end
 end
@@ -265,7 +281,9 @@ end
 
 --- Sends a prompt. During a turn it joins the turn that's running.
 function Session:prompt(text)
-    add(self, { kind = "user", text = text })
+    -- (at: Claude's last message before this prompt, for forking from it)
+    add(self, { kind = "user", text = text, at = self.at, first = self.at == nil or nil })
+    if not self.busy then self.changes = {} end
     self.busy = true
     self:send({
         type = "user",
@@ -318,6 +336,23 @@ function Session:answer(tool, how, extra)
     permission.state = how == "deny" and "denied" or "allowed"
     drop_pending(self, tool)
     return true
+end
+
+--- Drops block and everything after it, for a conversation that goes
+--- on from before it.
+function Session:truncate(block)
+    for i, other in ipairs(self.blocks) do
+        if other == block then
+            for j = #self.blocks, i, -1 do
+                local dropped = table.remove(self.blocks, j)
+                if dropped.kind == "tool" and dropped.id then self.tools[dropped.id] = nil end
+            end
+            break
+        end
+    end
+    self.pending, self.changes, self.stream = {}, {}, {}
+    self.busy = false
+    self.at = block.at
 end
 
 --- The process is gone: nothing is running or waiting any more.

@@ -46,6 +46,8 @@ In the transcript:
 | `A` | Allow it, and don't ask again for this kind |
 | `d` | Deny it |
 | `i` | Go to the prompt |
+| `r` | Send the prompt under the cursor again, from where it was |
+| `e` | Edit the prompt under the cursor, then send it from where it was |
 | `<C-a>` | Add context or a prompt file to the prompt |
 | `]]`, `[[` | Next and previous prompt |
 | `<C-c>` | Interrupt Claude |
@@ -61,7 +63,7 @@ In the prompt:
 | `:w` | | Send |
 | `<CR>` | Normal | Send |
 | `<C-a>` | Normal, Insert | Add context or a prompt file |
-| `<C-c>` | Normal | Interrupt Claude |
+| `<C-c>` | Normal | Interrupt Claude, or cancel sending from an earlier prompt |
 | `g?` | Normal | List these keys |
 
 ## Commands
@@ -79,6 +81,9 @@ In the prompt:
 | `:Claude context` | Pick a context source or a prompt file from a list. `<leader>K` does this |
 | `:Claude prompt <name>` | Put a [prompt file](#prompt-files) in the prompt |
 | `:Claude allow`, `always`, `deny` | Answer the waiting tool call from anywhere |
+| `:Claude changes` | Open the last turn's changed hunks in quickfix |
+| `:Claude review [ref\|file]` | Ask for a [review](#reviews) as findings. With a range, of those lines |
+| `:Claude findings` | Reopen the review's findings. `:Claude findings clear` removes them |
 
 ## Context
 
@@ -112,6 +117,32 @@ A prompt file holds a prompt you reuse, such as review instructions. Its name is
 - Yours for every project live in `prompts/` in Neovim's config directory. The `prompts` option moves that.
 
 A project's file wins over a global one of the same name. `:Claude prompt <name>` adds one to the prompt, with completion, and the context picker lists them all.
+
+## Changes
+
+When a turn ends, every hunk Claude changed in it is a quickfix entry at the first line it changed. The transcript says how many there are, and `:cnext` walks them. The list is added on top of the quickfix stack, so yours is still there with `:colder`. The next turn's changes replace it. `:Claude changes` opens it again.
+
+## Reviews
+
+`:Claude review` asks for a review of your uncommitted changes and shows what it finds as diagnostics, from the source `Claude`, and as a quickfix list.
+
+| Command | Reviews |
+|---|---|
+| `:Claude review` | The uncommitted changes |
+| `:Claude review main` | The branch's changes against `main`, or any other ref |
+| `:Claude review src/a.c` | One file |
+| `:'<,'>Claude review` | The selected lines of the current file |
+
+A review is a run of its own, apart from the conversation: it doesn't see your transcript, and its cost is shown with its result. It may read files and run `git diff`, `git log`, `git show`, and `git status`, and nothing else. A new review replaces the last one's findings.
+
+## Sending an earlier prompt again
+
+Put the cursor on one of your prompts in the transcript.
+
+- `r` sends it again as it was.
+- `e` puts it in the prompt buffer to change. `:w` then sends it, and `<C-c>` in the prompt cancels that, leaving the text as a new prompt.
+
+Either way the conversation goes on from just before that prompt, as a new conversation: what came after it leaves the transcript. The original is still on disk under its own session id, but there is no picker for old sessions yet. Files Claude changed after that prompt are not put back.
 
 ## Permissions
 

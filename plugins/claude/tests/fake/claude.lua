@@ -4,6 +4,27 @@
 -- in the prompt ("write", "slow", "argv", "crash", "think").
 local argv = table.concat(arg or {}, " ")
 local turns = 0
+local uuids = 0
+
+-- A review: one prompt on stdin, one JSON answer.
+if argv:find("--output-format json", 1, true) then
+    local prompt = io.stdin:read("*a") or ""
+    local answer = { type = "result", subtype = "success", is_error = false, total_cost_usd = 0.02, result = "done" }
+    if prompt:find("fail-review", 1, true) then
+        answer.is_error, answer.result = true, "no credit"
+    elseif prompt:find("plain-review", 1, true) or not argv:find("--json-schema", 1, true) then
+        answer.result = "Here:\n- `b.lua`:1: error: plain one\nc.lua:2: also plain\nnot a finding"
+    else
+        answer.structured_output = { findings = {
+            { path = "a.lua", line = 2, severity = "error", message = "off by one" },
+            { path = "a.lua", line = 99, severity = "info", message = "past the end" },
+            { path = "b.lua", line = 1, severity = "warning", message = argv:find("git diff", 1, true) and "tools ok" or "no tools" },
+        } }
+        answer.result = prompt
+    end
+    io.stdout:write(vim.json.encode(answer) .. "\n")
+    os.exit(0)
+end
 
 local function emit(msg)
     io.stdout:write(vim.json.encode(msg) .. "\n")
@@ -30,7 +51,8 @@ local function say(text, id)
     stream({ type = "content_block_start", index = 0, content_block = { type = "text", text = "" } })
     stream({ type = "content_block_delta", index = 0, delta = { type = "text_delta", text = text:sub(1, half) } })
     stream({ type = "content_block_delta", index = 0, delta = { type = "text_delta", text = text:sub(half + 1) } })
-    emit({ type = "assistant", message = { id = id, content = { { type = "text", text = text } } } })
+    uuids = uuids + 1
+    emit({ type = "assistant", uuid = "uuid-" .. uuids, message = { id = id, content = { { type = "text", text = text } } } })
     stream({ type = "content_block_stop", index = 0 })
 end
 
@@ -61,7 +83,13 @@ local function write_turn()
     emit({ type = "user", message = { role = "user", content = { {
         type = "tool_result", tool_use_id = id,
         content = allowed and "File created" or answer.message, is_error = not allowed,
-    } } } })
+    } } }, tool_use_result = allowed and {
+        type = "update", filePath = input.file_path, content = input.content,
+        structuredPatch = {
+            { oldStart = 1, oldLines = 2, newStart = 1, newLines = 2, lines = { " keep", "-old", "+hi" } },
+            { oldStart = 9, oldLines = 1, newStart = 9, newLines = 0, lines = { "-gone" } },
+        },
+    } or nil })
     say(("behavior=%s always=%s content=%s id=%s"):format(
         answer.behavior, tostring(answer.updatedPermissions ~= nil),
         tostring(answer.updatedInput and answer.updatedInput.content), reply.response.request_id))

@@ -27,3 +27,34 @@ Differs from the plan:
 - Choice 6's option is `anchors`. The paths are put at the top of the first prompt, where the transcript shows them, and are not sent out of sight.
 
 Not checked: `workspace` only sees files that are open in Neovim, since that is all the diagnostics API holds.
+
+## Phase 2: results out
+
+Built: `results.lua`, `:Claude changes`, `:Claude review`, `:Claude findings [clear]`, and `r` and `e` on an earlier prompt in the transcript. Docs: [Changes](../plugins/claude.md#changes), [Reviews](../plugins/claude.md#reviews), [Sending an earlier prompt again](../plugins/claude.md#sending-an-earlier-prompt-again).
+
+Checked against the real CLI (2.1.346), not only the stand-in:
+
+- An edit's result carries the changed hunks with line numbers, which is where the quickfix entries come from.
+- `--json-schema` returns the findings as data. A real review of a file with two planted bugs found both, at the right lines, for under one cent on the smallest model.
+- Forking works: `--resume <id> --resume-session-at <message id> --fork-session` continued a conversation from before its second prompt, and the reply knew only the first. This removes the plan's risk that forking was unconfirmed.
+
+Try:
+
+1. Ask Claude for an edit across two files. When the turn ends, `:cnext` should land on each changed hunk. Check `:colder` still has the list you had before.
+2. On a branch of your own, `:Claude review main`. Check the diagnostics sit on the right lines, including in files you open afterwards.
+3. `:Claude review` with uncommitted changes, then select lines and `:'<,'>Claude review`.
+4. `:Claude findings clear`, then `:Claude findings` to reopen the list.
+5. After three or four prompts, press `e` on the second, change it, and `:w`. The reply should know the first prompt and nothing later. Then press `r` on the first.
+
+Decide: whether the changes list should open by itself, and whether a review should open quickfix (it does now) or only set diagnostics.
+
+Differs from the plan:
+
+- A review runs apart from the conversation, so it never sees the transcript. That keeps it cheap and its answer in one shape, but it can't be told "review what you just did" in context.
+- `r` asks before it drops what came after the prompt. `e` does not ask, since nothing happens until you send.
+
+Not checked:
+
+- A review on a large diff: how long it takes and what it costs.
+- Forking does not undo file edits made after the prompt. Rewinding files is phase 7's checkpoint.
+- A fork after `:Claude continue`: the first prompt has nothing known before it, so `r` on it starts a new conversation.

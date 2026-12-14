@@ -95,6 +95,9 @@ function M.bar()
     local bar = bars[vim.api.nvim_win_get_buf(win)]
     if not bar then return "%f" end
     if bar.kind == "prompt" then
+        if bar.session.fork then
+            return " From an earlier prompt%< · <C-c> cancels%=%l,%c "
+        end
         return " Prompt · :w sends · g? keys%=%l,%c "
     end
     local session = bar.session
@@ -216,6 +219,66 @@ local function open_file(session)
     end
 end
 
+-- The prompt under the cursor: on its heading or anywhere in its text.
+local function prompt_at_cursor(session)
+    local block = block_at_cursor(session)
+    return block and block.kind == "user" and block or nil
+end
+
+local function later_blocks(session, block)
+    for i, other in ipairs(session.blocks) do
+        if other == block then return #session.blocks - i end
+    end
+    return 0
+end
+
+-- Sends an earlier prompt again, from where it was first sent.
+local function resend(session)
+    local block = prompt_at_cursor(session)
+    if not block then
+        vim.notify("claude: put the cursor on one of your prompts", vim.log.levels.WARN)
+        return
+    end
+    if later_blocks(session, block) == 0 then
+        claude().fork(block, nil, session)
+        return
+    end
+    malleable.confirm({
+        title = " Send again ",
+        lines = {
+            "Send this prompt again from where it was?",
+            "What came after it leaves this transcript.",
+        },
+        on_yes = function() claude().fork(block, nil, session) end,
+    })
+end
+
+-- Puts an earlier prompt in the prompt buffer to change: sending it goes
+-- on from where that prompt was first sent.
+local function edit_again(session)
+    local block = prompt_at_cursor(session)
+    if not block then
+        vim.notify("claude: put the cursor on one of your prompts", vim.log.levels.WARN)
+        return
+    end
+    session.fork = block
+    M.show(session)
+    session.input:replace(vim.split(block.text, "\n"), { force = true })
+    vim.bo[session.input.buf].modified = true
+    vim.cmd("stopinsert")
+    vim.cmd("redrawstatus!")
+end
+
+local function cancel_or_interrupt(session)
+    if session.fork then
+        session.fork = nil
+        vim.notify("claude: the prompt will be sent as a new one")
+        vim.cmd("redrawstatus!")
+    else
+        claude().interrupt()
+    end
+end
+
 local function jump(session, forward)
     local row = vim.api.nvim_win_get_cursor(0)[1]
     local target
@@ -238,6 +301,8 @@ local function transcript_keys(session)
         { "A", function() claude().answer("always", pending_tool(session)) end, desc = "Allow, and don't ask again" },
         { "d", function() claude().answer("deny", pending_tool(session)) end, desc = "Deny the tool call" },
         { "i", function() M.show(session) end, desc = "Go to the prompt" },
+        { "r", function() resend(session) end, desc = "Send the prompt under the cursor again, from where it was" },
+        { "e", function() edit_again(session) end, desc = "Edit the prompt under the cursor and send it from where it was" },
         { "<C-a>", function() claude().pick_context() end, desc = "Add context or a prompt file" },
         { "]]", function() jump(session, true) end, desc = "Next prompt" },
         { "[[", function() jump(session, false) end, desc = "Previous prompt" },
@@ -251,7 +316,7 @@ local function prompt_keys(session)
     return {
         { "<CR>", function() vim.cmd("write") end, desc = "Send (as :w does)" },
         { "<C-a>", function() claude().pick_context() end, mode = { "n", "i" }, desc = "Add context or a prompt file" },
-        { "<C-c>", function() claude().interrupt() end, desc = "Interrupt Claude" },
+        { "<C-c>", function() cancel_or_interrupt(session) end, desc = "Interrupt Claude, or cancel sending from an earlier prompt" },
         { "g?", function(view) view:help() end, desc = "Show these keys" },
     }
     -- (no q: this is a buffer you type in, and q records a macro)
@@ -296,7 +361,13 @@ local function ensure_views(session)
                     done(false)
                     return
                 end
-                if not claude().send(text, session) then
+                local sent
+                if session.fork then
+                    sent = claude().fork(session.fork, text, session)
+                else
+                    sent = claude().send(text, session)
+                end
+                if not sent then
                     done(false)
                     return
                 end

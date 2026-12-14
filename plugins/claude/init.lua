@@ -19,10 +19,14 @@
 --   :Claude context    pick a source, or a prompt file, from a list
 --   :Claude prompt [name]   put a prompt file in the prompt
 --   :Claude allow | always | deny    answer the waiting tool call
+--   :Claude changes    the last turn's changed hunks, in quickfix
+--   :[range]Claude review [ref|file]   ask for findings as diagnostics
+--   :Claude findings [clear]   reopen the findings, or remove them
 local client = require("neo.plugins.claude.client")
 local config = require("neo.plugins.claude.config")
 local context = require("neo.plugins.claude.context")
 local prompts = require("neo.plugins.claude.prompts")
+local results = require("neo.plugins.claude.results")
 local Session = require("neo.plugins.claude.session")
 local ui = require("neo.plugins.claude.ui")
 
@@ -82,6 +86,7 @@ local function start(session)
     proc, err = client.start({
         argv = client.argv(options, {
             resume = session.id,
+            at = session.id and session.resume_at or nil,
             continue = session.continue,
             mode = session.mode,
         }),
@@ -92,6 +97,12 @@ local function start(session)
             local waiting = #session.pending
             session:handle(msg)
             if msg.type == "user" or msg.type == "result" then reload_buffers() end
+            if msg.type == "result" then
+                local count = results.set_changes(session)
+                if count > 0 then
+                    session:notice(("%d change%s in quickfix (:Claude changes)"):format(count, count == 1 and "" or "s"))
+                end
+            end
             if #session.pending > waiting and not ui.visible(session) then
                 local tool = session.pending[#session.pending]
                 notify(tool.name .. " needs permission (:Claude to answer)", vim.log.levels.WARN)
@@ -112,6 +123,7 @@ local function start(session)
     end
     session.proc = proc
     session.continue = nil
+    session.resume_at = nil
     session.out = proc.send
     return true
 end
@@ -182,6 +194,56 @@ function M.answer(how, tool, session)
     end
     session:answer(tool, how)
     ui.refresh(session)
+end
+
+--- Sends text (default: the prompt's own) from where the earlier prompt
+--- `block` was sent, as a new conversation that has everything before it
+--- and nothing after. The original stays on disk under its own id.
+function M.fork(block, text, session)
+    session = session or M.session()
+    if not block or block.kind ~= "user" then return false end
+    if session:status() ~= "idle" then
+        notify("Claude is working: interrupt it first (<C-c>)", vim.log.levels.WARN)
+        return false
+    end
+    text = text or block.text
+    stop(session)
+    if block.first or not session.id then
+        -- (nothing came before it)
+        session:reset()
+    else
+        session:truncate(block)
+        session.resume_at = block.at
+    end
+    session.fork = nil
+    return M.send(text, session)
+end
+
+--- Asks for a review as findings. opts: see results.target.
+function M.review(opts)
+    local session = M.session()
+    if session.reviewing then
+        notify("a review is already running")
+        return
+    end
+    session.reviewing = true
+    session:notice("Reviewing " .. results.target(opts):gsub(" %(run .*$", "") .. " ...")
+    ui.refresh(session)
+    results.review(session.cwd, opts, function(findings, result)
+        session.reviewing = nil
+        if not findings then
+            session:notice(result, true)
+            notify(result, vim.log.levels.ERROR)
+        else
+            local count = results.set_findings(session.cwd, findings)
+            local cost = type(result.total_cost_usd) == "number" and ("  $%.2f"):format(result.total_cost_usd) or ""
+            local summary = ("Review: %d finding%s%s"):format(count, count == 1 and "" or "s", cost)
+            session:notice(summary)
+            notify(summary)
+            if count > 0 then results.show_findings() end
+        end
+        ui.refresh(session)
+    end)
 end
 
 --- Starts a fresh conversation. opts.continue: pick up the directory's
@@ -356,6 +418,26 @@ local COMMANDS = {
     allow = function() M.answer("allow") end,
     always = function() M.answer("always") end,
     deny = function() M.answer("deny") end,
+    changes = function() results.show_changes(M.session()) end,
+    review = function(args, cmd)
+        local name = vim.api.nvim_buf_get_name(0)
+        if cmd.range > 0 and name ~= "" and vim.bo.buftype == "" then
+            M.review({ path = context.relative(cwd(), name), first = cmd.line1, last = cmd.line2 })
+        elseif args[1] and vim.fn.filereadable(args[1]) == 1 then
+            M.review({ path = context.relative(cwd(), vim.fn.fnamemodify(args[1], ":p")) })
+        else
+            M.review({ ref = args[1] })
+        end
+    end,
+    findings = function(args)
+        if args[1] == "clear" then
+            results.clear_findings()
+        elseif args[1] then
+            notify("no such command: findings " .. args[1], vim.log.levels.ERROR)
+        else
+            results.show_findings()
+        end
+    end,
 }
 
 local function complete(lead, line)
@@ -365,6 +447,8 @@ local function complete(lead, line)
         list = vim.tbl_keys(COMMANDS)
     elseif words[2] == "mode" and #words == 3 then
         list = MODES
+    elseif words[2] == "findings" and #words == 3 then
+        list = { "clear" }
     elseif words[2] == "add" and #words == 3 then
         list = context.order
     elseif words[2] == "prompt" and #words == 3 then
@@ -382,6 +466,7 @@ function M.setup(opts)
     local ok, err = pcall(config.setup, opts)
     if not ok then notify(tostring(err):gsub("^claude: ", ""), vim.log.levels.ERROR) end
     ui.setup()
+    results.setup()
     vim.api.nvim_create_user_command("Claude", function(cmd)
         local name = cmd.fargs[1] or "toggle"
         local run = COMMANDS[name]

@@ -61,11 +61,51 @@ function M.argv(options, session)
     end
     if session.resume then
         vim.list_extend(argv, { "--resume", session.resume })
+        -- A conversation that goes on from an earlier message, as a new
+        -- one, so the original is still there to resume.
+        if session.at then
+            vim.list_extend(argv, { "--resume-session-at", session.at, "--fork-session" })
+        end
     elseif session.continue then
         argv[#argv + 1] = "--continue"
     end
     vim.list_extend(argv, options.args or {})
     return argv
+end
+
+--- The command line for one answer and no conversation: the prompt goes
+--- in on stdin and one JSON result comes out. extra: more arguments.
+function M.oneshot_argv(options, extra)
+    local argv = resolve(options.cmd)
+    vim.list_extend(argv, { "-p", "--output-format", "json" })
+    if options.model then
+        vim.list_extend(argv, { "--model", options.model })
+    end
+    vim.list_extend(argv, extra or {})
+    vim.list_extend(argv, options.args or {})
+    return argv
+end
+
+--- Runs argv with stdin, and calls on_done(code, stdout, stderr) with
+--- both as text. Returns the job, or nil and an error.
+function M.oneshot(opts)
+    local out, err = {}, {}
+    local ok, id = pcall(vim.fn.jobstart, opts.argv, {
+        cwd = opts.cwd,
+        stdout_buffered = true,
+        stderr_buffered = true,
+        on_stdout = function(_, data) out = data end,
+        on_stderr = function(_, data) err = data end,
+        on_exit = function(_, code)
+            opts.on_done(code, table.concat(out or {}, "\n"), table.concat(err or {}, "\n"))
+        end,
+    })
+    if not ok or type(id) ~= "number" or id <= 0 then
+        return nil, ok and ("can't run " .. tostring(opts.argv[1])) or tostring(id)
+    end
+    pcall(vim.fn.chansend, id, opts.stdin or "")
+    pcall(vim.fn.chanclose, id, "stdin")
+    return id
 end
 
 --- Returns feed(data) for a job's on_stdout: calls on_line for each whole

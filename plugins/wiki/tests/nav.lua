@@ -30,8 +30,10 @@ return function(t)
     -- the index is made from the template on first use
     vim.cmd("Wiki")
     t.eq(":Wiki opens the index", H.current(), fx.wiki .. "/index.md")
-    t.eq("the index starts from the template", H.lines(), wiki.INDEX_TEMPLATE)
-    t.eq("the template is on disk", vim.fn.readfile(fx.wiki .. "/index.md"), wiki.INDEX_TEMPLATE)
+    t.eq("the index starts from the template", vim.list_slice(H.lines(), 1, 5),
+        vim.list_slice(wiki.INDEX_TEMPLATE, 1, 5))
+    t.eq("and ends with it", H.lines()[#H.lines()], wiki.INDEX_TEMPLATE[6])
+    t.eq("what is shown is what is on disk", vim.fn.readfile(fx.wiki .. "/index.md"), H.lines())
     t.eq("the index isn't modified", vim.bo.modified, false)
     t.eq("it is markdown", vim.bo.filetype, "markdown")
     t.ok("a page has <CR>", vim.fn.maparg("<CR>", "n", false, true).buffer == 1)
@@ -48,8 +50,10 @@ return function(t)
     H.clear_notes()
     vim.cmd("Wiki nonsense")
     t.ok("an unknown command is refused", H.noted("unknown command 'nonsense'"))
-    t.eq("completion: commands", wiki.complete("", "Wiki ", 5), { "dir", "index", "project" })
-    t.eq("completion: by prefix", wiki.complete("pr", "Wiki pr", 7), { "project" })
+    t.eq("completion: commands", wiki.complete("", "Wiki ", 5),
+        { "dir", "grep", "index", "pages", "project", "projects" })
+    t.eq("completion: by prefix", wiki.complete("pr", "Wiki pr", 7), { "project", "projects" })
+    t.eq("completion: nothing after a command that takes nothing", wiki.complete("", "Wiki pages ", 11), {})
 
     -- markdown outside the wiki is left alone
     vim.cmd("edit " .. vim.fn.fnameescape(fx.tmp .. "/loose/readme.md"))
@@ -126,6 +130,14 @@ return function(t)
     onto(3, "a/b/deep")
     H.feed("<CR>")
     t.eq("a link's anchor lands on its heading", cursor(), { 5, 0 })
+    H.feed("<BS>")
+
+    -- a link to the page itself, with changes in it
+    set({ "[me](index.md)", "changed" })
+    onto(1, "me")
+    H.feed("<CR>")
+    t.eq("a link to the page it is on stays there, changes and all",
+        { H.current(), H.lines()[2], vim.bo.modified }, { fx.wiki .. "/index.md", "changed", true })
     H.feed("<BS>")
 
     -- a link with a scheme opens outside

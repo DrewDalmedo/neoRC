@@ -59,6 +59,10 @@ end
 --- Opens file in the current window. Returns true, or false after
 --- saying why not.
 function M.open(file)
+    -- (:edit of the file already shown would refuse to drop its changes)
+    if vim.fn.bufnr(file) == api.nvim_get_current_buf() then
+        return true
+    end
     local ok, err = pcall(vim.cmd, "edit " .. vim.fn.fnameescape(file))
     if not ok then
         notify(vim_error(err), vim.log.levels.ERROR)

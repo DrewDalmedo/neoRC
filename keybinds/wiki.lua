@@ -1,4 +1,6 @@
 vim.keymap.set("n", "<leader>ww", "<cmd>Wiki index<cr>", { desc = "Wiki: Index" })
+vim.keymap.set("n", "<leader>wf", "<cmd>Wiki pages<cr>", { desc = "Wiki: Find a Page" })
+vim.keymap.set("n", "<leader>wg", "<cmd>Wiki grep<cr>", { desc = "Wiki: Search the Pages" })
 
 -- The project page toggle: to the notes of the project you're in, and the
 -- same key back. <leader>wp can't be typed while inserting or in a

@@ -1,6 +1,6 @@
 # Plan: Wiki
 
-Status: phase 1 is implemented with tests, and waits for Drew to try it by hand. Phases 2 to 5 are not started. All thirteen choices are decided.
+Status: phases 1 to 3 are implemented with tests. Drew tried phase 1 and accepted it; phases 2 and 3 wait for him to try them by hand. Phases 4 and 5 are not started. All thirteen choices are decided.
 
 Stops for testing by hand: after phase 1, after phases 2 and 3, and after phases 4 and 5. Between them, gaps that are easy to undo are settled and listed under [Provisional](#provisional).
 
@@ -21,7 +21,7 @@ Only markdown: `.md` files, standard `[text](target.md)` links, filetype `markdo
 | Projects | `projects.resolve(path)` | Resolves a `dir` you set the way a `dirs` entry is resolved: a bare name is relative to home. The default isn't resolved this way, since it is already absolute |
 | Projects | new `projects.find(dir)` | The only change to an existing plugin's API. See below |
 | Picker | `picker.open`, `picker.util.open_file` | Page finding and grep, in phase 3 |
-| Scope | `files.scan_async`, `grep.run` | Both already take a `cwd`, so the wiki can point them at its own directory without changing them |
+| Scope | `grep.run` | It already takes a `cwd`, so the wiki points it at its own directory without changing it. Scope's file scan isn't used: it skips directories named `build`, `dist`, `vendor` and the like, which in the wiki are projects' names, so `find.lua` walks the wiki itself |
 | Malleable | `malleable.confirm` only | Wiki pages are real files in ordinary buffers, so they aren't malleable views. The confirm float is used for a rename in phase 4 |
 | Harbor | `sync.after` | Phase 4 adds an optional hook there, the same way it already calls `anchor.store.rename` behind a `pcall(require, ...)` |
 | `overrides.lua` | a `wiki` section | Read the way `lc/config.lua` reads its section: a missing file is fine, a broken one is reported |
@@ -230,9 +230,10 @@ plugins/wiki/
   toggle.lua     the project page toggle and each window's remembered place
   list.lua       checkbox toggling: one pure function from lines to lines
   index.lua      render the project block into a list of lines; apply it to a buffer
+  find.lua       the page picker and the search
   projects.lua   the only module that calls neo.plugins.projects: items to pages, find by cwd
   test.lua       the standalone runner
-  tests/         helpers.lua, paths.lua, link.lua, list.lua, nav.lua, projects.lua, toggle.lua; index.lua in phase 2
+  tests/         helpers.lua, paths.lua, link.lua, list.lua, nav.lua, projects.lua, toggle.lua, index.lua, find.lua
 keybinds/wiki.lua
 docs/plugins/wiki.md
 ```
@@ -247,7 +248,7 @@ Each phase ends with passing tests on all three platforms and is usable on its o
 
 1. **Pages, links, checkboxes and the project page toggle.** `paths`, `link`, `nav`, `list`, the `dir` option, `:Wiki` opening a plain index from the template, the buffer-local keys including `<C-Space>`, creating directories on write. Then project pages, which the toggle needs: `projects.find`, `wiki/projects.lua`, `slug()` collisions, `toggle.lua`, `:Wiki project`, `<leader>wp` and `<C-'>`. The toggle was a phase of its own before it became the main requirement.
 2. **The generated block.** `index.lua`, the markers, the union with pages on disk, the refresh points, `:Wiki projects`.
-3. **Finding.** `:Wiki pages` and `:Wiki grep` on the shared picker, through Scope's `scan_async` and `grep.run`.
+3. **Finding.** `:Wiki pages` and `:Wiki grep` on the shared picker, the search through Scope's `grep.run`.
 4. **Renames.** `:Wiki rename` rewriting links in other pages, and the Harbor hook: renaming a page in Harbor updates links to it, and renaming a project's directory moves its wiki directory. Until then a renamed project just gets a new page, and the old one stays listed, because nothing in the wiki is ever deleted by the plugin.
 5. **Docs and release.** `docs/plugins/wiki.md`, the keybinding and configuration pages, the README table, the layout in `development.md`. A new plugin, commands, keys, and an option make this a minor version.
 
@@ -282,11 +283,17 @@ Settled during phase 1 without asking, and easy to change:
 - The index template already holds the two marker comments, empty until phase 2, so no existing index needs changing then.
 - A project whose page name is taken by another gets the index from the toggle, with a message naming both.
 - `:Wiki project {name}` takes `tag/name`, or the name alone when only one project has it.
+- A project left out of the list because another has its page's name is reported once per session, not on every refresh.
+- A read-only index is never refreshed.
+- `:Wiki grep` searches every file in the wiki, not only `.md` files, and leaves out `.git`.
+- `:Wiki pages` lists `.md` files only, and skips directories whose name starts with a dot.
+- Pages chosen from either picker open the way the toggle opens one, so the toggle key returns from them.
+- `:Wiki projects` stays, though the list refreshes by itself: it is the way to put the list into an index that has none.
 - On macOS, paths are compared by case as written. Real paths cover the usual cases; a wiki directory typed in the wrong case in `overrides.lua` would not be recognised.
 
 ## Choices
 
-Choices 1 to 11 are decided: Drew accepted the picks, on the condition that the project page is one key combination away at all times, which [the toggle](#the-project-page-toggle) covers. Choices 12 and 13 came with the toggle; his yes to them was relayed from another session, so they are the first thing to confirm when he tries phase 1.
+Choices 1 to 11 are decided: Drew accepted the picks, on the condition that the project page is one key combination away at all times, which [the toggle](#the-project-page-toggle) covers. Choices 12 and 13 came with the toggle, and stood when he tried phase 1.
 
 1. **Where notes live.** Decided: one central wiki directory, by default `stdpath("data")/neo/wiki`, with the `dir` option to move it. It was `~/wiki` in the first draft. The consequences are under [Where the wiki lives](#where-the-wiki-lives).
 2. **How a project maps to a page.** By tag and name, or by path. **Decided: tag and name.** It works across machines and needs no data file. The cost is that a renamed project gets a new page until phase 4.

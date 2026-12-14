@@ -13,10 +13,19 @@
 --   project           the project page toggle (below)
 --   project {name}    open that project's page; {name} is tag/name as the
 --                     project picker shows them, or the name alone
+--   projects          bring the index's list of projects up to date,
+--                     putting it in at the cursor when the index has none
+--   pages             find a page by its name, in the picker
+--   grep              search every page's text, in the picker
 --   dir               say where the wiki is
--- keybinds/wiki.lua maps <leader>ww (index) and, for the toggle,
--- <leader>wp and <C-'> (the latter in Insert, Visual and Terminal mode
--- too, which a leader key can't reach).
+-- keybinds/wiki.lua maps <leader>ww (index), <leader>wf (pages),
+-- <leader>wg (grep) and, for the toggle, <leader>wp and <C-'> (the latter
+-- in Insert, Visual and Terminal mode too, which a leader key can't
+-- reach).
+--
+-- The index is yours to write, but for a list of every project, each
+-- linked to its page, that is kept up to date by itself between two
+-- comment lines (see index.lua).
 --
 -- The project page toggle: from anywhere, the key shows the notes of the
 -- project the window's working directory belongs to, and from there the
@@ -44,6 +53,7 @@
 --
 -- The tests: nvim -l path/to/plugins/wiki/test.lua
 
+local index = require("neo.plugins.wiki.index")
 local nav = require("neo.plugins.wiki.nav")
 local paths = require("neo.plugins.wiki.paths")
 local toggle = require("neo.plugins.wiki.toggle")
@@ -113,8 +123,13 @@ end
 --- :Wiki index. Opens the front page, from wherever you are; the toggle
 --- key comes back from it. Returns true, or false.
 function M.index()
-    local index = ensure_index()
-    return index ~= nil and toggle.go(index)
+    local file = ensure_index()
+    if not file or not toggle.go(file) then
+        return false
+    end
+    -- (reading it refreshed the list; this is for one already open)
+    index.refresh(0)
+    return true
 end
 
 -- Where the toggle goes from outside the wiki: the page of the window's
@@ -139,7 +154,11 @@ end
 --- you're in, or back from them. With one, that project's page.
 function M.project(name)
     if not name or vim.trim(name) == "" then
-        return toggle.toggle(current_page)
+        local went = toggle.toggle(current_page)
+        if went and index.is_index(0) then
+            index.refresh(0)
+        end
+        return went
     end
     local page, err = wprojects.named(name)
     if not page then
@@ -159,13 +178,37 @@ function M.toggle()
     return M.project()
 end
 
+--- :Wiki projects. Opens the index when you aren't in it, and brings
+--- its list of projects up to date; an index with no list gets one under
+--- the cursor's line.
+function M.projects()
+    if not index.is_index(0) and not M.index() then
+        return false
+    end
+    local ok = index.insert()
+    if ok then
+        notify("the project list is up to date")
+    end
+    return ok
+end
+
+--- :Wiki pages
+function M.pages()
+    return require("neo.plugins.wiki.find").pages()
+end
+
+--- :Wiki grep
+function M.grep()
+    return require("neo.plugins.wiki.find").grep()
+end
+
 --- :Wiki dir
 function M.where()
     notify(vim.fn.fnamemodify(paths.dir, ":~"))
     return paths.dir
 end
 
-local SUBCOMMANDS = { "dir", "index", "project" }
+local SUBCOMMANDS = { "dir", "grep", "index", "pages", "project", "projects" }
 
 --- Runs :Wiki with its arguments (a string).
 function M.command(args)
@@ -174,6 +217,12 @@ function M.command(args)
         return M.index()
     elseif sub == "project" then
         return M.project(rest)
+    elseif sub == "projects" then
+        return M.projects()
+    elseif sub == "pages" then
+        return M.pages()
+    elseif sub == "grep" then
+        return M.grep()
     elseif sub == "dir" then
         return M.where()
     end
@@ -203,17 +252,25 @@ function M.complete(lead, line, pos)
     return out
 end
 
--- A page read or about to be made: give it its keys.
+-- A page read or about to be made: give it its keys, and the index its
+-- list of projects.
 local function on_page(ev)
     if paths.is_page(ev.buf) then
         nav.attach(ev.buf)
+        if ev.event == "BufReadPost" and index.is_index(ev.buf) then
+            index.refresh(ev.buf)
+        end
     end
 end
 
--- A page about to be written: make the directories it is in.
+-- A page about to be written: make the directories it is in, and bring
+-- the index's list up to date in what is written.
 local function before_write(ev)
     if paths.is_page(ev.buf) then
         pcall(vim.fn.mkdir, vim.fs.dirname(vim.api.nvim_buf_get_name(ev.buf)), "p")
+        if index.is_index(ev.buf) then
+            index.refresh(ev.buf, { write = false })
+        end
     end
 end
 
@@ -242,7 +299,7 @@ function M.setup(opts)
     vim.api.nvim_create_user_command("Wiki", function(o) M.command(o.args) end, {
         nargs = "*",
         complete = M.complete,
-        desc = "Wiki: index, project, or dir",
+        desc = "Wiki: index, project, projects, pages, grep, or dir",
     })
 end
 

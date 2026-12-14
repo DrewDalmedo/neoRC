@@ -1,6 +1,6 @@
 # Plan: Wiki
 
-Status: draft, nothing implemented. The open choices at the end need an answer before phase 1 starts.
+Status: draft, nothing implemented. The open choices at the end need an answer before phase 1 starts; the first is decided.
 
 ## Goal
 
@@ -16,7 +16,7 @@ Only markdown: `.md` files, standard `[text](target.md)` links, filetype `markdo
 | Piece | What the wiki uses | Notes |
 |---|---|---|
 | Projects | `projects.items()` | The list of projects. Each item has `tag`, `name`, `path`, and `file` for a file entry. It reads the tracked set and scans the directories afresh on every call, so the wiki never caches it and never needs to hear about tracking changes |
-| Projects | `projects.resolve(path)` | Resolves the wiki's `dir` option the way a `dirs` entry is resolved: a bare name is relative to home |
+| Projects | `projects.resolve(path)` | Resolves a `dir` you set the way a `dirs` entry is resolved: a bare name is relative to home. The default isn't resolved this way, since it is already absolute |
 | Projects | new `projects.find(dir)` | The only change to an existing plugin's API. See below |
 | Picker | `picker.open`, `picker.util.open_file` | Page finding and grep, in phase 4 |
 | Scope | `files.scan_async`, `grep.run` | Both already take a `cwd`, so the wiki can point them at its own directory without changing them |
@@ -31,7 +31,7 @@ A project switch (`projects.switch`) saves modified file buffers and then delete
 ## Layout on disk
 
 ```text
-~/wiki/                              the `dir` option
+stdpath("data")/neo/wiki/            the default; the `dir` option moves it
   index.md                           yours, with one generated block
   anything-else.md                   pages you create by following links
   projects/
@@ -43,6 +43,8 @@ A project switch (`projects.switch`) saves modified file buffers and then delete
       Config/
         index.md
 ```
+
+The default sits beside `anchor.json` and `projects.json`, which are already in `stdpath("data")/neo/`. See [Where the wiki lives](#where-the-wiki-lives) for what that means in practice.
 
 A project's page is found from its tag and name alone: `projects/<tag>/<name>/index.md`. No absolute path is stored anywhere, so the same wiki works on a Windows machine and a Linux machine where the projects live in different places, and it can be kept in Git.
 
@@ -131,6 +133,7 @@ Out of scope for the first version: reference-style links (`[text][ref]`), `[[wi
 | `:Wiki` | `<leader>ww` | Open the index |
 | `:Wiki project [name]` | `<leader>wp` | Open the notes page of the project you're in, or of the named one |
 | `:Wiki projects` | | Insert the project block at the cursor, or refresh it |
+| `:Wiki dir` | | Print where the wiki is |
 | `:Wiki pages` | `<leader>wf` | Find a page by name (phase 4) |
 | `:Wiki grep` | `<leader>wg` | Search all pages (phase 4) |
 | `:Wiki rename [new]` | | Rename the current page and update links to it (phase 5) |
@@ -147,9 +150,31 @@ A `wiki` section in `overrides.lua`, then `require("neo.plugins.wiki").setup(opt
 
 | Option | Default | Description |
 |---|---|---|
-| `dir` | `"wiki"` | The wiki directory, resolved like a Projects `dirs` entry, so the default is `~/wiki`. Created on first use |
+| `dir` | `stdpath("data")/neo/wiki` | The wiki directory, created on first use. A value you set is resolved like a Projects `dirs` entry, so `"Notes/wiki"` is `~/Notes/wiki` |
 
 One option to start with. The index file name, the `projects` directory name, and the keys stay fixed until there's a reason to change them.
+
+## Where the wiki lives
+
+By default the wiki is in Neovim's data directory, under the `neo` directory this config already uses for `anchor.json` and `projects.json`:
+
+| Platform | Default location |
+|---|---|
+| Linux | `~/.local/share/nvim/neo/wiki`, or under `$XDG_DATA_HOME/nvim` when that is set |
+| macOS | `~/.local/share/nvim/neo/wiki`, the same rule as Linux |
+| Windows | `%LOCALAPPDATA%\nvim-data\neo\wiki` |
+
+`NVIM_APPNAME` changes the `nvim` part, so a second Neovim profile gets a wiki of its own.
+
+What follows from that:
+
+- **It isn't somewhere you'd think to back up.** The data directory is outside the config, usually outside dotfile repositories, and on Windows outside the folders that roam or sync. Nothing copies the wiki anywhere unless you arrange it.
+- **Its neighbours are disposable and it isn't.** Everything else this config keeps in `stdpath("data")/neo/` can be lost and rebuilt, and deleting the data directory is a common way to reset Neovim. Doing that now deletes the notes too. The docs page has to say so plainly.
+- **The directory is awkward to reach from outside Neovim.** It is hidden on Linux and macOS and deep in `AppData` on Windows. Phase 6 documents the path per platform, and `:Wiki dir` prints it. That subcommand is new with this change.
+- **Syncing between machines is opt-in.** The tag-and-name layout still makes one wiki work on several machines, but only once you put it somewhere shared: set `dir` to a synced folder, or make the default directory a Git repository.
+- **Using Keel and Scope on it.** Tracking the wiki as a single project (`{ "<path>", single = true, name = "Wiki" }` in `projects.dirs`) lets you switch into it and use Keel there. The plugin doesn't do this for you.
+- **Moving it later.** Changing `dir` doesn't move existing pages. The plugin never copies or deletes the old directory, so you move it yourself.
+- **Tests** always pass `setup({ dir = <temp> })`. `--clean` doesn't change `stdpath("data")`, so a test that forgot would write into your real wiki; the runner asserts the directory is under the temp root before anything is written.
 
 ## Modules
 
@@ -203,7 +228,7 @@ To check on Neovim 0.10.4 before relying on them, since Neovim isn't installed w
 
 Each has the option the plan above assumes.
 
-1. **Where notes live.** One central wiki directory, or a notes file inside each project. **Pick: central, `~/wiki`.** It keeps notes out of the projects' repositories, gives the index real files to link to, and is what VimWiki does.
+1. **Where notes live.** Decided: one central wiki directory, by default `stdpath("data")/neo/wiki`, with the `dir` option to move it. It was `~/wiki` in the first draft. The consequences are under [Where the wiki lives](#where-the-wiki-lives).
 2. **How a project maps to a page.** By tag and name, or by path. **Pick: tag and name.** It works across machines and needs no data file. The cost is that a renamed project gets a new page until phase 5.
 3. **A directory or a single file per project.** **Pick: a directory with `index.md`.** Sub-pages stay with their project. The cost is a longer link in the index.
 4. **What the generated block lists.** Only this machine's projects, or those plus every project page on disk. **Pick: both.** Notes never drop out of the index, and a synced wiki doesn't churn between machines.

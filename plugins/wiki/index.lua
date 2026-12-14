@@ -159,7 +159,7 @@ function M.is_index(buf)
     if not paths.is_page(buf) then
         return false
     end
-    return paths.relative(api.nvim_buf_get_name(buf)) == paths.INDEX
+    return paths.key(paths.relative(api.nvim_buf_get_name(buf))) == paths.key(paths.INDEX)
 end
 
 -- Shadowed projects already complained about, so each is only once.

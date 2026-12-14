@@ -291,6 +291,8 @@ Settled during phase 1 without asking, and easy to change:
 - `:Wiki projects` stays, though the list refreshes by itself: it is the way to put the list into an index that has none.
 - The statusline names a page by its place in the wiki (asked for by Drew as "Wiki: <project name>/<file name>"). The forms chosen: `Wiki: neo/index.md` for a project's page and `Wiki: neo/design.md` for one beside it, with the tag left out; `Wiki: index.md` and `Wiki: sub/page.md` for pages outside `projects/`. The project's name is its directory in the wiki, so a name that had to be made safe shows in its safe form. Two projects with one name under different tags look the same there.
 - For that, the picker's statusline gained `add_labeler(fn)`, beside its namer and slotter. The namer couldn't do it: it names the working directory, and a page is shown from any working directory.
+- `:Wiki check` reports what the wiki makes of the current buffer: the directory, the buffer's name, both in their real form, whether it counts as a page, and what the statusline shows. It was added to find a Windows fault that couldn't be reproduced on Linux.
+- A file is in the wiki when its path is under the wiki's as written or in real form; either is enough. The statusline's name for a page is worked out afresh on each redraw and never remembered.
 - On macOS, paths are compared by case as written. Real paths cover the usual cases; a wiki directory typed in the wrong case in `overrides.lua` would not be recognised.
 
 ## Choices

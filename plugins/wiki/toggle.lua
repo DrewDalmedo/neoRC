@@ -38,8 +38,8 @@ end
 -- Whether file is in a loaded buffer already, where Neovim keeps the
 -- cursor's place itself.
 local function loaded(file)
-    local buf = vim.fn.bufnr(file)
-    return buf > 0 and api.nvim_buf_is_loaded(buf)
+    local buf = paths.buffer(file)
+    return buf ~= nil and api.nvim_buf_is_loaded(buf)
 end
 
 --- Shows file (a page) in the current window, remembering what the

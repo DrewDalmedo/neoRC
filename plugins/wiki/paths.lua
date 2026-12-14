@@ -2,14 +2,24 @@
 -- Where the wiki is, which files are in it, and the names it gives things.
 --
 -- M.dir is the wiki directory, absolute and normalized; setup() sets it.
--- Paths are compared in their real form (symlinks resolved, so macOS's
--- /var -> /private/var or a linked data directory give one name), and
--- without regard to case on Windows.
+-- A file is in the wiki when its path is under the directory's, either as
+-- the two are written or in their real form (symlinks resolved, so macOS's
+-- /var -> /private/var or a linked data directory give one name). On
+-- Windows \ and / are the same separator, and case doesn't count.
 
 local M = {}
 
 local uv = vim.uv
-local windows = vim.fn.has("win32") == 1
+
+-- Whether paths are Windows': the tests set it to try Windows' paths on
+-- other systems.
+M.windows = vim.fn.has("win32") == 1
+
+--- path with / for every separator and . and .. taken out, as written
+--- otherwise.
+function M.normal(path)
+    return vim.fs.normalize(path, { expand_env = false, win = M.windows })
+end
 
 -- The wiki directory. init.lua's setup() sets it (the tests repoint it).
 M.dir = nil
@@ -20,18 +30,18 @@ M.PROJECTS = "projects"
 
 --- path as compared with others: case-insensitively on Windows.
 function M.key(path)
-    return windows and path:lower() or path
+    return M.windows and path:lower() or path
 end
 
 --- path (absolute) normalized, with symlinks resolved as far as it exists:
 --- a page that isn't written yet still gets its directory's real name.
 function M.real(path)
-    path = vim.fs.normalize(path, { expand_env = false })
+    path = M.normal(path)
     local rest, cur = {}, path
     while true do
         local real = uv.fs_realpath(cur)
         if real then
-            real = vim.fs.normalize(real, { expand_env = false })
+            real = M.normal(real)
             for i = #rest, 1, -1 do
                 real = (real:sub(-1) == "/" and real or real .. "/") .. rest[i]
             end
@@ -56,14 +66,39 @@ function M.index()
     return vim.fs.joinpath(M.dir, M.INDEX)
 end
 
+-- path relative to root, or nil when it isn't inside it.
+local function under(path, root)
+    local prefix = root:sub(-1) == "/" and root or root .. "/"
+    if #path > #prefix and M.key(path:sub(1, #prefix)) == M.key(prefix) then
+        return path:sub(#prefix + 1)
+    end
+    return nil
+end
+
 --- path (absolute) relative to the wiki directory, with / between its
 --- parts, or nil when it isn't inside the wiki.
 function M.relative(path)
-    local root = M.root()
-    local real = M.real(path)
-    local prefix = root:sub(-1) == "/" and root or root .. "/"
-    if #real > #prefix and M.key(real:sub(1, #prefix)) == M.key(prefix) then
-        return real:sub(#prefix + 1)
+    if not M.dir then
+        return nil
+    end
+    -- as written first: it asks nothing of the file system, and is all
+    -- there is to go by where a real path can't be had
+    return under(M.normal(path), M.normal(M.dir)) or under(M.real(path), M.root())
+end
+
+--- Whether a and b (absolute) are one file, as far as their names go.
+function M.same(a, b)
+    return M.key(M.normal(a)) == M.key(M.normal(b)) or M.key(M.real(a)) == M.key(M.real(b))
+end
+
+--- The buffer of file (absolute), or nil. (bufnr() would read the name as
+--- a pattern, and a page can be called "notes [old].md".)
+function M.buffer(file)
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        local name = vim.api.nvim_buf_get_name(buf)
+        if name ~= "" and vim.bo[buf].buftype == "" and M.same(name, file) then
+            return buf
+        end
     end
     return nil
 end
@@ -75,7 +110,7 @@ function M.is_page(buf)
         return false
     end
     local name = vim.api.nvim_buf_get_name(buf)
-    return name ~= "" and M.dir ~= nil and M.relative(name) ~= nil
+    return name ~= "" and M.relative(name) ~= nil
 end
 
 -- Names Windows keeps for devices, whatever extension follows them.

@@ -18,7 +18,6 @@ return function(t)
     t.eq("a file beside the tags isn't a project's", wiki.label(w .. "/projects/readme.md"), "Wiki: projects/readme.md")
     t.eq("nor one beside the projects", wiki.label(w .. "/projects/Code/notes.md"), "Wiki: projects/Code/notes.md")
     t.eq("a file outside the wiki", wiki.label(fx.tmp .. "/Code/alpha/main.txt"), nil)
-    t.eq("asked again, the same", wiki.label(w .. "/projects/Code/alpha/index.md"), "Wiki: alpha/index.md")
 
     -- on the statusline itself, whatever the working directory
     H.cd(fx.tmp .. "/Code/alpha")

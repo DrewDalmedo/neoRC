@@ -18,6 +18,7 @@
 --   pages             find a page by its name, in the picker
 --   grep              search every page's text, in the picker
 --   dir               say where the wiki is
+--   check             say what the wiki makes of the current buffer
 -- keybinds/wiki.lua maps <leader>ww (index), <leader>wf (pages),
 -- <leader>wg (grep) and, for the toggle, <leader>wp and <C-'> (the latter
 -- in Insert, Visual and Terminal mode too, which a leader key can't
@@ -183,27 +184,44 @@ function M.toggle()
     return M.project()
 end
 
--- What the statusline shows for files, by name: the statusline is drawn
--- on every cursor move, and finding a file's place in the wiki asks the
--- file system. false is a file outside the wiki.
-local labels = {}
-
 --- What the statusline shows for the file at path (absolute): "Wiki: "
 --- and its place in the wiki, a project's page by the project's directory
---- there and what follows it; nil for a file that isn't in the wiki.
+--- there and what follows it; nil for a file that isn't in the wiki. The
+--- statusline asks on every redraw, and is answered afresh each time: a
+--- remembered answer could be a wrong one, kept.
 function M.label(path)
-    local label = labels[path]
-    if label == nil then
-        local rel = paths.dir and paths.relative(path)
-        if rel then
-            local in_project = rel:match("^" .. vim.pesc(paths.PROJECTS) .. "/[^/]+/(.+/.+)$")
-            label = "Wiki: " .. (in_project or rel)
-        else
-            label = false
-        end
-        labels[path] = label
+    local rel = paths.relative(path)
+    if not rel then
+        return nil
     end
-    return label or nil
+    local in_project = rel:match("^[^/]+/[^/]+/(.+/.+)$")
+    if in_project and paths.key(rel:match("^[^/]+")) == paths.key(paths.PROJECTS) then
+        return "Wiki: " .. in_project
+    end
+    return "Wiki: " .. rel
+end
+
+--- :Wiki check. What the wiki makes of the current buffer, for when a
+--- page isn't treated as one: the directory, the buffer's name, both in
+--- their real form, and what follows from them.
+function M.check()
+    local name = vim.api.nvim_buf_get_name(0)
+    local statusline = vim.go.statusline
+    local lines = {
+        "dir          " .. tostring(paths.dir),
+        "dir, real    " .. tostring(paths.dir and paths.root()),
+        "buffer       " .. name,
+        "buffer, real " .. (name ~= "" and paths.real(name) or ""),
+        "in the wiki  " .. tostring(name ~= "" and paths.relative(name) or nil),
+        "a page       " .. tostring(paths.is_page(0)),
+        "has <CR>     " .. tostring(vim.fn.maparg("<CR>", "n", false, true).buffer == 1),
+        "label        " .. tostring(name ~= "" and M.label(name) or nil),
+        "statusline   " .. (statusline:find("picker.statusline", 1, true) and "neo's" or "not neo's: " .. statusline),
+        "shown        " .. require("neo.plugins.picker.statusline").file(),
+        "nvim         " .. tostring(vim.version()),
+    }
+    notify("\n" .. table.concat(lines, "\n"))
+    return lines
 end
 
 --- :Wiki projects. Opens the index when you aren't in it, and brings
@@ -236,7 +254,7 @@ function M.where()
     return paths.dir
 end
 
-local SUBCOMMANDS = { "dir", "grep", "index", "pages", "project", "projects" }
+local SUBCOMMANDS = { "check", "dir", "grep", "index", "pages", "project", "projects" }
 
 --- Runs :Wiki with its arguments (a string).
 function M.command(args)
@@ -253,6 +271,8 @@ function M.command(args)
         return M.grep()
     elseif sub == "dir" then
         return M.where()
+    elseif sub == "check" then
+        return M.check()
     end
     notify(("unknown command '%s'; the commands are %s"):format(sub, table.concat(SUBCOMMANDS, ", ")),
         vim.log.levels.ERROR)
@@ -313,7 +333,6 @@ function M.setup(opts)
     paths.dir = dir and require("neo.plugins.projects").resolve(vim.trim(dir))
         or vim.fs.normalize(M.default_dir)
 
-    labels = {}
     if not M.labelling then
         M.labelling = true
         require("neo.plugins.picker.statusline").add_labeler(function(path) return M.label(path) end)
@@ -333,7 +352,7 @@ function M.setup(opts)
     vim.api.nvim_create_user_command("Wiki", function(o) M.command(o.args) end, {
         nargs = "*",
         complete = M.complete,
-        desc = "Wiki: index, project, projects, pages, grep, or dir",
+        desc = "Wiki: index, project, projects, pages, grep, dir, or check",
     })
 end
 

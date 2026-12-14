@@ -45,7 +45,7 @@ function M.resolve(path, from)
     else
         file = vim.fs.joinpath(vim.fs.dirname(from), path)
     end
-    file = vim.fs.normalize(file, { expand_env = false })
+    file = paths.normal(file)
     local stat = uv.fs_stat(file)
     if stat and stat.type == "directory" then
         return vim.fs.joinpath(file, paths.INDEX)
@@ -60,7 +60,7 @@ end
 --- saying why not.
 function M.open(file)
     -- (:edit of the file already shown would refuse to drop its changes)
-    if vim.fn.bufnr(file) == api.nvim_get_current_buf() then
+    if paths.buffer(file) == api.nvim_get_current_buf() then
         return true
     end
     local ok, err = pcall(vim.cmd, "edit " .. vim.fn.fnameescape(file))

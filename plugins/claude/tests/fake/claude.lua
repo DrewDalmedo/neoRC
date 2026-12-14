@@ -160,7 +160,7 @@ while true do
             f:write("round\n")
             f:close()
             say("Fixed one.")
-            result()
+            result({ result = "Looked at the errors.\nFixed one." })
         elseif text:find("write", 1, true) then
             write_turn()
         elseif text:find("edit", 1, true) then

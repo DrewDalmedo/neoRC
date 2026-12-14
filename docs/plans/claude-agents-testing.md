@@ -213,3 +213,33 @@ Differs from the plan:
 - No version number was bumped: this branch isn't for merging yet.
 
 Not checked: step 7 (what the CLI prints when a budget runs out) has never been run; `:make` with a real compiler; Windows, where `:make` goes through `cmd.exe`; the conversation list's path rule on Windows and macOS (checked on Linux against Claude Code 2.1.346's real files).
+
+## Phase 8: wiki checkboxes as tasks
+
+Built after main (with the wiki) was merged into this branch: `:Claude task` and `<leader>kt`, the `wiki` context source.
+
+Try:
+
+1. Open a project's wiki page (`<C-'>`), write `- [ ] <a small real task>`, and press `<leader>kt` on it. An agent should start, named after the task's first words, and show on `:Claude board`.
+2. Wait for it. The box should be ticked with a dated line under it naming the branch. `gt` on the board shows the work; `gf` finishes it.
+3. Do the same from a page while your working directory is a different project. The worktree should be the page's project's.
+4. Start a task, then edit the page without writing it. When the agent is done the tick should be in the buffer, unwritten.
+5. `:Claude add wiki` in a project: its page should go into the prompt.
+
+Decide:
+
+- When the box is ticked. Now it is at the end of the agent's first good turn. The other choice is when you finish the agent (`gf`), so a tick means the work is in.
+- Whether the note should be shorter. It is Claude's closing line, cut at 160 characters.
+
+Differs from the plan:
+
+- The key is global (`<leader>kt`), not a key the wiki sets in its pages, so the wiki plugin is untouched.
+- The page goes to the agent once, with the task. It isn't standing memory (choice 6).
+
+Checked against the real CLI (2.1.346): one checkbox on a project's page became an agent that did the task in its worktree, left the page's other item alone, and the box was ticked with a summary and the branch.
+
+Not checked: Windows and macOS; a wiki kept outside Neovim's data directory; two tasks from the same page at once.
+
+## After merging main
+
+Harbor's suite has two failing checks on Neovim 0.13.0 (":e dir opens a listing" and "the plain directory buffer is gone"). They fail the same way on main alone, so they aren't from this branch, and they pass on 0.10.4. Harbor wasn't changed here.

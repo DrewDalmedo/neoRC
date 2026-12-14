@@ -86,6 +86,7 @@ In the prompt:
 | `:Claude board` | Open the [dispatch board](#the-dispatch-board). `<leader>kb` does this |
 | `:Claude fix [rounds]` | Run the [build loop](#the-build-loop). `:Claude fix stop` ends it |
 | `:Claude sessions` | Pick up an [earlier conversation](#earlier-conversations) of the working directory |
+| `:Claude task` | Send the [wiki checkbox](#wiki-checkboxes-as-tasks) under the cursor to a new agent. `<leader>kt` does this |
 | `:Claude anchor` | Offer the files this conversation edited, most-edited first, to put one in an [Anchor](anchor.md) slot |
 | `:Claude take` | Open the agent's work [against your branch](#taking-an-agents-work), hunk by hunk. The agent is the one whose transcript you're in |
 | `:Claude finish` | Merge, cherry-pick, keep or discard that agent's work, and remove its worktree |
@@ -107,6 +108,7 @@ Context is text about what you're looking at, put in the prompt for you. It land
 | `workspace` | The diagnostics of every open file |
 | `quickfix` | The quickfix list, the same way |
 | `anchors` | The project's [anchored](anchor.md) files, as paths |
+| `wiki` | The [wiki](wiki.md) page of the project the working directory belongs to |
 | `harbor` | The files on the cursor line or the selected lines of a [Harbor](harbor.md) listing |
 | `diff` | `git diff` of the working tree |
 | `staged` | `git diff` of what's staged |
@@ -271,6 +273,25 @@ Worktrees live beside the repository, not inside it, so file search and grep don
 Deleting an agent's line from the board leaves its worktree and branch. [Finishing the agent](#finishing-an-agent) removes them.
 
 An agent in a worktree asks the [editor tools](#editor-tools) about its own copy of a file, which Neovim hasn't opened. For diagnostics and the language server, your copy of the same file answers while the two are identical. Once they differ, the tool says so and doesn't answer.
+
+## Wiki checkboxes as tasks
+
+In a [wiki](wiki.md) page, `:Claude task` (`<leader>kt`) on an open checkbox starts a board agent on that item:
+
+```markdown
+- [ ] Make the parser accept trailing commas
+```
+
+The agent gets the item's text as its task and the whole page under it as context, and is told the page's other items aren't its to do. It works in a new [worktree](#worktrees) of the project the page belongs to, wherever your working directory is. A page that is no project's uses the working directory's repository. From there it is a board agent like any other: it shows on the [board](#the-dispatch-board), asks through the [queue](#the-permission-queue), and you [take its work](#taking-an-agents-work) the same way.
+
+When its first turn ends without an error, the box is ticked and a dated line goes in under it, with what Claude said it did and the branch the work is on:
+
+```markdown
+- [x] Make the parser accept trailing commas
+  - 2026-12-14: Added the case to list() and a test for it (branch claude/make-the-parser)
+```
+
+The page is written if it had no unsaved edits; otherwise the change is left in the buffer for you to write. The item is found by its text, so it can have moved. If you ticked or reworded it meanwhile, nothing is changed and you're told. A ticked box means the agent finished a turn, not that the work is in your branch.
 
 ## Taking an agent's work
 

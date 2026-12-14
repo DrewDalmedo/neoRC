@@ -64,6 +64,7 @@ local function record_of(agent)
         branch = agent.branch,
         repo = agent.repo,
         task = agent.task,
+        wiki = agent.wiki,
         session_id = agent.session.id,
     }
 end
@@ -150,6 +151,8 @@ function M.add(opts)
         branch = opts.branch,
         repo = opts.repo,
         task = opts.task,
+        -- The wiki checkbox the task came from (see tasks.lua).
+        wiki = opts.wiki,
         session = session,
         main = opts.main or nil,
     }

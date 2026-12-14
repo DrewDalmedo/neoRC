@@ -256,9 +256,33 @@ local function start(action, repo, done)
             repo = repo.root,
             task = action.task,
             mode = options.board_mode,
+            wiki = action.wiki,
         })
-        claude().send(action.task, agent.session)
-        done()
+        claude().send(action.prompt or action.task, agent.session)
+        done(agent)
+    end)
+end
+
+--- Starts one agent on `opts.task` in a new worktree of the repository
+--- `opts.root` is in, without the board being open. opts.prompt is what
+--- it is sent when that is more than the task; opts.wiki is kept on the
+--- agent. callback(agent) or callback(nil, why).
+function M.start_task(opts, callback)
+    local repo = require("neo.plugins.keel.git").find(opts.root)
+    if not repo then
+        callback(nil, vim.fn.fnamemodify(opts.root, ":~") .. " isn't in a Git repository")
+        return
+    end
+    local options = require("neo.plugins.claude.config").get()
+    if running() + 1 > options.max_agents then
+        callback(nil, ("that would have more than %d agents working at once (the max_agents option)"):format(options.max_agents))
+        return
+    end
+    local taken = {}
+    for _, agent in ipairs(registry.list()) do taken[agent.name] = true end
+    local action = { kind = "start", name = name_for(opts.task, taken), task = opts.task, prompt = opts.prompt, wiki = opts.wiki }
+    start(action, repo, function(agent)
+        if agent then callback(agent) else callback(nil, "the worktree couldn't be made") end
     end)
 end
 

@@ -24,6 +24,7 @@
 --                      start, steer and stop them
 --   :Claude fix        build, send the errors, build again, until it's clean
 --   :Claude anchor     offer the files this conversation edited as anchors
+--   :Claude task       send the wiki checkbox under the cursor to a new agent
 --   :Claude sessions   pick up an earlier conversation of this directory
 --   :Claude take       an agent's work against your branch, hunk by hunk
 --   :Claude finish     merge, cherry-pick, keep or discard an agent's work
@@ -133,6 +134,8 @@ local function start(session)
                 else
                     -- An agent in a worktree commits its turn there.
                     if session.agent.worktree then require("neo.plugins.claude.take").turn_ended(session.agent) end
+                    -- One that came from a wiki checkbox ticks it.
+                    if session.agent.wiki then require("neo.plugins.claude.tasks").turn_ended(session.agent, msg) end
                 end
                 if not session.agent.main and #session.changes > 0 then
                     local count = #results.change_items(session.changes)
@@ -450,7 +453,7 @@ function M.adopt(entry)
     if not entry.saved then return entry end
     local agent = registry.get(entry.id) or registry.add({
         id = entry.id, dir = entry.dir, name = entry.name, task = entry.task,
-        worktree = entry.worktree, branch = entry.branch, repo = entry.repo,
+        worktree = entry.worktree, branch = entry.branch, repo = entry.repo, wiki = entry.wiki,
         mode = entry.worktree and config.get().board_mode or nil,
         session_id = entry.session_id, main = entry.id == entry.dir,
     })
@@ -704,6 +707,7 @@ local COMMANDS = {
         end
     end,
     sessions = function() M.sessions() end,
+    task = function() require("neo.plugins.claude.tasks").start() end,
     anchor = function() M.offer_anchors() end,
     take = function() require("neo.plugins.claude.take").open(M.current_session().agent) end,
     finish = function() require("neo.plugins.claude.take").finish(M.current_session().agent) end,

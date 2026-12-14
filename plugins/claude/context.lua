@@ -171,6 +171,21 @@ M.sources = {
             return lines
         end,
     },
+    wiki = {
+        desc = "The project's wiki page",
+        get = function(ctx)
+            local ok, pages = pcall(require, "neo.plugins.wiki.projects")
+            local found, page = pcall(function() return ok and pages.at(ctx.root) end)
+            if not ok or not found then return nil, "the wiki plugin isn't here" end
+            if not page then return nil, "this directory isn't one of your projects" end
+            if vim.fn.filereadable(page.path) == 0 then return nil, ("%s has no wiki page yet"):format(page.label) end
+            local buf = require("neo.plugins.wiki.paths").buffer(page.path)
+            local lines = buf and vim.api.nvim_buf_is_loaded(buf) and vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+                or vim.fn.readfile(page.path)
+            if #lines == 0 then return nil, ("%s's wiki page is empty"):format(page.label) end
+            return fenced(("The wiki page of the project %s:"):format(page.label), cut(lines, "lines"), "markdown")
+        end,
+    },
     harbor = {
         desc = "The files under the cursor or selection in a Harbor listing",
         get = function(ctx)
@@ -206,7 +221,7 @@ M.sources = {
 }
 
 --- The sources' names, in the order the picker lists them.
-M.order = { "selection", "file", "diagnostics", "workspace", "quickfix", "anchors", "harbor", "diff", "staged" }
+M.order = { "selection", "file", "diagnostics", "workspace", "quickfix", "anchors", "wiki", "harbor", "diff", "staged" }
 
 --- The lines of source `name` for ctx, or nil and why not.
 function M.get(name, ctx)

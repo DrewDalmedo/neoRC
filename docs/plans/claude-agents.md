@@ -2,7 +2,7 @@
 
 Status: being built, in phase order. It builds on the experimental Claude client (`plugins/claude`, [docs](../plugins/claude.md)) on branch `claude/confident-ptolemy-j1ryhk`, which is itself unmerged. All twenty choices are decided: Drew accepted every pick on 2026-12-14, and building started the same day. What is built so far, and what to try by hand at each stop, is in [claude-agents-testing.md](claude-agents-testing.md).
 
-Built: phases 1 to 7, and phase 9 except the version number. Phase 8 waits for the wiki branch; phase 10 is not started.
+Built: phases 1 to 9, except the version number. Phase 10 is not started.
 
 Stops for testing by hand: after phase 1, after phase 2, after phase 3, after phases 4 and 5, after phase 6, and after phases 7 and 8. Phase 9 is small pieces that can each stop on their own. Phase 10 has a check to make before it is built, and a stop after it.
 
@@ -28,7 +28,7 @@ Everything stays in the style of the config: malleable buffers you act on or edi
 | Anchor | `anchor.list()` | The slots of the working directory's project, as paths |
 | Harbor | `harbor.dir(buf)`, the buffer's lines | Harbor has no marks. The lines of a Visual selection in a Harbor buffer are the files to attach |
 | lc | `run.lua`'s diagnostics and quickfix code | The pattern to copy for findings: a namespace of its own, cleared per run |
-| Wiki | `toggle.lua`, `list.lua` (checkboxes), project pages | On branch `claude/nice-ramanujan-a4uw6d`, unmerged. Phase 8 is written against it and waits for it |
+| Wiki | `toggle.lua`, `list.lua` (checkboxes), project pages | Merged into main, and main into this branch. Phase 8 is built on it |
 | `overrides.lua` | the `claude` section | New options go there |
 
 There is no build plugin. "Build" below means `:make` with your `makeprg`, which fills quickfix through `errorformat` (see choice 9).
@@ -149,7 +149,7 @@ Whether a given plan's terms cover driving Claude Code from another program this
 
 7. **Taking the work.** In Keel, a branch view for an agent's worktree: its changes against your branch as files and hunks, with keys to take a hunk into your working tree, drop it, or take everything. A checkpoint commit in the worktree at the end of each turn, so `:Claude rewind` can put the worktree back to any earlier turn. Finishing an agent offers: merge, cherry-pick, keep the branch, or discard.
 
-8. **Wiki tasks.** Needs the wiki branch merged. A key on a wiki checkbox sends that item to a new agent as its task, with the project's page as context. When the agent is done the box is ticked and a dated note with a one-line summary and the branch name is added under it. The `wiki` context source. The project page as standing memory is choice 6.
+8. **Wiki tasks.** A key on a wiki checkbox sends that item to a new agent as its task, with the project's page as context. When the agent is done the box is ticked and a dated note with a one-line summary and the branch name is added under it. The `wiki` context source. The project page as standing memory is choice 6.
 
    *Stop:* Drew tries phases 7 and 8 as one loop: a checkbox becomes a branch he reviews in Keel.
 

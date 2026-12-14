@@ -47,6 +47,7 @@ The leader key is `Space`. Keys that only work inside a tool's own buffer are li
 | `<leader>kb` | Open Claude's dispatch board | [Claude](plugins/claude.md#the-dispatch-board) |
 | `<leader>ka` | List Claude's agents | [Claude](plugins/claude.md#agents) |
 | `<leader>kq` | Open the queue of tool calls waiting for an answer | [Claude](plugins/claude.md#the-permission-queue) |
+| `<leader>kt` | Send the wiki checkbox under the cursor to a new Claude agent | [Claude](plugins/claude.md#wiki-checkboxes-as-tasks) |
 
 ## lc
 

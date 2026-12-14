@@ -45,6 +45,11 @@
 --              or of every selected one (see list.lua)
 -- How a link's target is read is at the top of nav.lua.
 --
+-- The statusline names a page by its place in the wiki, not by its path:
+-- "Wiki: neo/index.md" for a page of the project neo (and
+-- "Wiki: neo/design.md" for one beside it), "Wiki: index.md" and
+-- "Wiki: sub/page.md" for the others.
+--
 -- The options, later ones winning: the default, the wiki section of
 -- overrides.lua (a gitignored, per-machine file, as projects and lc use),
 -- then setup(opts).
@@ -178,6 +183,29 @@ function M.toggle()
     return M.project()
 end
 
+-- What the statusline shows for files, by name: the statusline is drawn
+-- on every cursor move, and finding a file's place in the wiki asks the
+-- file system. false is a file outside the wiki.
+local labels = {}
+
+--- What the statusline shows for the file at path (absolute): "Wiki: "
+--- and its place in the wiki, a project's page by the project's directory
+--- there and what follows it; nil for a file that isn't in the wiki.
+function M.label(path)
+    local label = labels[path]
+    if label == nil then
+        local rel = paths.dir and paths.relative(path)
+        if rel then
+            local in_project = rel:match("^" .. vim.pesc(paths.PROJECTS) .. "/[^/]+/(.+/.+)$")
+            label = "Wiki: " .. (in_project or rel)
+        else
+            label = false
+        end
+        labels[path] = label
+    end
+    return label or nil
+end
+
 --- :Wiki projects. Opens the index when you aren't in it, and brings
 --- its list of projects up to date; an index with no list gets one under
 --- the cursor's line.
@@ -284,6 +312,12 @@ function M.setup(opts)
     end
     paths.dir = dir and require("neo.plugins.projects").resolve(vim.trim(dir))
         or vim.fs.normalize(M.default_dir)
+
+    labels = {}
+    if not M.labelling then
+        M.labelling = true
+        require("neo.plugins.picker.statusline").add_labeler(function(path) return M.label(path) end)
+    end
 
     local group = vim.api.nvim_create_augroup("neo.wiki", { clear = true })
     vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {

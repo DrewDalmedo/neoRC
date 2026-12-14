@@ -1,6 +1,6 @@
 # Plan: Wiki
 
-Status: draft, nothing implemented. The open choices at the end need an answer before phase 1 starts; the first is decided.
+Status: draft, nothing implemented. The open choices at the end need an answer before phase 1 starts; the first is decided, and so are checkboxes in the last.
 
 ## Goal
 
@@ -112,6 +112,7 @@ These apply only to markdown buffers whose file is inside the wiki directory, co
 | `<CR>` | Visual | Turn the selection into a link |
 | `<BS>` | Normal | Go back to the page you came from |
 | `<Tab>`, `<S-Tab>` | Normal | Next link, previous link |
+| `<C-Space>` | Normal, Visual | Toggle the checkbox on the line, or on every selected line |
 
 Following a link:
 
@@ -124,7 +125,19 @@ Following a link:
 
 `<BS>` pops a per-window list of where each `<CR>` was pressed, and restores the cursor.
 
-Out of scope for the first version: reference-style links (`[text][ref]`), `[[wikilinks]]`, diary pages, checkbox toggling, tables, HTML export.
+Checkboxes are GitHub's task list syntax, so they render anywhere:
+
+- `- [ ] task` becomes `- [x] task`, and back. `[X]` counts as checked.
+- A list item with no box gets an empty one: `- task` becomes `- [ ] task`.
+- Any list marker works: `-`, `*`, `+`, and `1.` or `1)`, at any indent. A line that isn't a list item is left alone.
+- In Visual mode, the selected list items all end up in one state: checked, unless every one of them already is.
+- The whole toggle is one undo step, and `.` doesn't need to repeat it.
+
+VimWiki's partial states (`[.]`, `[o]`) and its updating of a parent item from its children are left out, because other renderers don't know them.
+
+`<C-Space>` is VimWiki's key. Some terminals send it as `<Nul>`, which Neovim reads as `<C-Space>` already; if one turns up that doesn't, the key becomes an option then.
+
+Out of scope for the first version: reference-style links (`[text][ref]`), `[[wikilinks]]`, diary pages, tables, HTML export.
 
 ## Commands and global keys
 
@@ -184,15 +197,16 @@ plugins/wiki/
   paths.lua      the wiki directory, slug(), is a file inside the wiki, relative targets
   link.lua       find the link under the cursor, parse and build targets, wrap a word
   nav.lua        follow, back, next and previous link, buffer-local keys
+  list.lua       checkbox toggling: one pure function from lines to lines
   index.lua      render the project block into a list of lines; apply it to a buffer
   projects.lua   the only module that calls neo.plugins.projects: items to pages, find by cwd
   test.lua       the standalone runner
-  tests/         slug.lua, link.lua, index.lua, nav.lua, projects.lua
+  tests/         slug.lua, link.lua, list.lua, index.lua, nav.lua, projects.lua
 keybinds/wiki.lua
 docs/plugins/wiki.md
 ```
 
-`link.lua` and `index.lua` are pure functions over strings and lists of lines, so most of the tests need no buffers or files.
+`link.lua`, `list.lua` and `index.lua` are pure functions over strings and lists of lines, so most of the tests need no buffers or files.
 
 `init.lua` in the repository root calls `require("neo.plugins.wiki").setup()` after Projects.
 
@@ -200,7 +214,7 @@ docs/plugins/wiki.md
 
 Each phase ends with passing tests on all three platforms and is usable on its own.
 
-1. **Pages and links.** `paths`, `link`, `nav`, the `dir` option, `:Wiki` opening a plain index from the template, the buffer-local keys, creating directories on write. At this point it is a small VimWiki.
+1. **Pages, links and checkboxes.** `paths`, `link`, `nav`, `list`, the `dir` option, `:Wiki` opening a plain index from the template, the buffer-local keys including `<C-Space>`, creating directories on write. At this point it is a small VimWiki.
 2. **Project pages.** `projects.find`, `wiki/projects.lua`, `slug()` collisions, `:Wiki project` and `<leader>wp`.
 3. **The generated block.** `index.lua`, the markers, the union with pages on disk, the refresh points, `:Wiki projects`.
 4. **Finding.** `:Wiki pages` and `:Wiki grep` on the shared picker, through Scope's `scan_async` and `grep.run`.
@@ -220,6 +234,7 @@ What needs the most care:
 - **The block.** Markers missing, doubled, or half present; your text before and after is byte-for-byte unchanged; a second refresh changes nothing; a modified buffer isn't written.
 - **Two machines.** The same wiki rendered with two different `dirs` orders gives the same block. A page with no project on this machine stays listed.
 - **Links.** Parentheses and spaces in targets, several links on one line, the cursor on the text or the target, multibyte text before the link, anchors, `..` out of the wiki directory.
+- **Checkboxes.** Each list marker, nested and indented items, tabs, a box with text that itself contains `[ ]`, a mixed Visual selection, lines that aren't list items, one undo step.
 - **Collisions.** Two projects with the same tag and name, and two that differ only in case.
 
 To check on Neovim 0.10.4 before relying on them, since Neovim isn't installed where this plan was written: that `vim.fs.normalize` collapses `..` (otherwise `paths.lua` does it itself), that `vim.ui.open` behaves the same on all three platforms, and whether the bundled markdown ftplugin maps any of `<CR>`, `<BS>`, `<Tab>`.
@@ -238,4 +253,4 @@ Each has the option the plan above assumes.
 8. **Scope of the keys.** Only markdown files inside the wiki, or every markdown file. **Pick: inside the wiki only.** `<CR>`, `<BS>` and `<Tab>` are too common to change everywhere.
 9. **Global keys.** `<leader>ww`, `<leader>wp`, `<leader>wf`, `<leader>wg`. **Pick: these.** `<leader>ww` is VimWiki's own, and the prefix is free.
 10. **Name.** `wiki` and `:Wiki`, or a name in the style of Keel, Harbor and Anchor, such as Logbook. **Pick: `wiki`**, as Projects and Picker are named for what they are.
-11. **Extras.** Diary pages and checkbox toggling are VimWiki features this leaves out. **Pick: leave them out of the first version** and decide after using it.
+11. **Extras.** Decided for checkboxes: toggling is in, in phase 1, on `<C-Space>`. Diary pages are the other VimWiki feature this leaves out. **Pick: keep diary pages out of the first version** and decide after using it.

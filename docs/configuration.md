@@ -23,6 +23,9 @@ return {
         cmd = "~/.local/bin/lc",
         open = "show",
     },
+    claude = {
+        model = "sonnet",
+    },
 }
 ```
 
@@ -82,6 +85,19 @@ Settings are layered in this order, with later ones winning: the defaults, this 
 The default `keys` are `add_case = "a"`, `jump = "<CR>"`, `rerun = "r"`, `cancel = "<C-c>"`, `close = "q"`, and `help = "g?"`.
 
 Compilers, language standards, and the workspace are lcclone's own settings, in `~/.config/lcclone/config`.
+
+## `claude`
+
+| Option | Default | Description |
+|---|---|---|
+| `cmd` | `"claude"` | The Claude Code command, as a string or a list. A leading `~/` expands |
+| `args` | `{}` | Extra arguments for every start, such as `{ "--add-dir", "../lib" }` |
+| `model` | None | The model, as `--model` takes it. Unset, Claude Code's own default applies |
+| `permission_mode` | None | The mode to start in, such as `"plan"` or `"acceptEdits"`. `:Claude mode` changes it |
+| `split` | `"botright vsplit"` | How the transcript window opens |
+| `prompt_height` | `8` | The height of the prompt window |
+
+See [Claude](plugins/claude.md).
 
 ## Editor options
 

@@ -37,6 +37,7 @@ The leader key is `Space`. Keys that only work inside a tool's own buffer are li
 | `<C-n>` | Open anchor slot 4 | [Anchor](plugins/anchor.md) |
 | `<C-CR>` | Open the terminal | [Terminal and preview](plugins/terminal-and-preview.md) |
 | `<leader>p` | Run the filetype's preview | [Terminal and preview](plugins/terminal-and-preview.md) |
+| `<leader>k` | Open or close Claude. In Visual mode, add the selection to the prompt | [Claude](plugins/claude.md) |
 
 ## lc
 

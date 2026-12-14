@@ -1,0 +1,111 @@
+-- lua/neo/plugins/claude/tests/fake/claude.lua
+-- A stand-in for the Claude Code CLI, run as `nvim -l claude.lua <flags>`:
+-- it speaks the same stream-json lines, with what it does chosen by words
+-- in the prompt ("write", "slow", "argv", "crash", "think").
+local argv = table.concat(arg or {}, " ")
+local turns = 0
+
+local function emit(msg)
+    io.stdout:write(vim.json.encode(msg) .. "\n")
+    io.stdout:flush()
+end
+
+local function read()
+    while true do
+        local line = io.stdin:read("*l")
+        if not line then os.exit(0) end
+        local ok, msg = pcall(vim.json.decode, line)
+        if ok and type(msg) == "table" then return msg end
+    end
+end
+
+local function stream(event)
+    emit({ type = "stream_event", event = event })
+end
+
+local function say(text, id)
+    id = id or ("msg_" .. turns .. "_" .. #text)
+    local half = math.floor(#text / 2)
+    stream({ type = "message_start", message = { id = id } })
+    stream({ type = "content_block_start", index = 0, content_block = { type = "text", text = "" } })
+    stream({ type = "content_block_delta", index = 0, delta = { type = "text_delta", text = text:sub(1, half) } })
+    stream({ type = "content_block_delta", index = 0, delta = { type = "text_delta", text = text:sub(half + 1) } })
+    emit({ type = "assistant", message = { id = id, content = { { type = "text", text = text } } } })
+    stream({ type = "content_block_stop", index = 0 })
+end
+
+local function result(extra)
+    emit(vim.tbl_extend("force", {
+        type = "result", subtype = "success", is_error = false, session_id = "fake-session",
+        duration_ms = 1200, total_cost_usd = 0.01 * turns, num_turns = 1,
+    }, extra or {}))
+end
+
+local function write_turn()
+    local input = { file_path = vim.fs.normalize(vim.fn.getcwd()) .. "/hello.txt", content = "hi\nthere" }
+    local id = "toolu_" .. turns
+    stream({ type = "message_start", message = { id = "msg_tool_" .. turns } })
+    stream({ type = "content_block_start", index = 0, content_block = { type = "tool_use", id = id, name = "Write" } })
+    emit({ type = "assistant", message = { id = "msg_tool_" .. turns, content = { { type = "tool_use", id = id, name = "Write", input = input } } } })
+    emit({
+        type = "control_request", request_id = "req_" .. turns,
+        request = {
+            subtype = "can_use_tool", tool_name = "Write", tool_use_id = id, input = input,
+            permission_suggestions = { { type = "setMode", mode = "acceptEdits", destination = "session" } },
+        },
+    })
+    local reply
+    repeat reply = read() until reply.type == "control_response"
+    local answer = reply.response.response
+    local allowed = answer.behavior == "allow"
+    emit({ type = "user", message = { role = "user", content = { {
+        type = "tool_result", tool_use_id = id,
+        content = allowed and "File created" or answer.message, is_error = not allowed,
+    } } } })
+    say(("behavior=%s always=%s content=%s id=%s"):format(
+        answer.behavior, tostring(answer.updatedPermissions ~= nil),
+        tostring(answer.updatedInput and answer.updatedInput.content), reply.response.request_id))
+    result()
+end
+
+local function slow_turn()
+    stream({ type = "message_start", message = { id = "msg_slow_" .. turns } })
+    stream({ type = "content_block_start", index = 0, content_block = { type = "text", text = "" } })
+    stream({ type = "content_block_delta", index = 0, delta = { type = "text_delta", text = "Starting" } })
+    local msg
+    repeat msg = read() until msg.type == "control_request" and msg.request.subtype == "interrupt"
+    emit({ type = "control_response", response = { subtype = "success", request_id = msg.request_id } })
+    result({ subtype = "error_during_execution", is_error = true, result = "[Request interrupted by user]" })
+end
+
+local started = false
+while true do
+    local msg = read()
+    if msg.type == "user" then
+        turns = turns + 1
+        if not started then
+            started = true
+            emit({ type = "system", subtype = "init", session_id = "fake-session", model = "fake-model",
+                permissionMode = argv:match("%-%-permission%-mode (%S+)") or "default" })
+        end
+        local text = msg.message.content
+        if text:find("write", 1, true) then
+            write_turn()
+        elseif text:find("slow", 1, true) then
+            slow_turn()
+        elseif text:find("crash", 1, true) then
+            io.stderr:write("boom\n")
+            io.stderr:flush()
+            os.exit(3)
+        elseif text:find("argv", 1, true) then
+            say(argv)
+            result()
+        else
+            emit({ type = "some_future_kind", value = 1 })
+            say("Hello from the fake, turn " .. turns .. ".")
+            result()
+        end
+    elseif msg.type == "control_request" and msg.request.subtype == "set_permission_mode" then
+        emit({ type = "system", subtype = "status", permissionMode = msg.request.mode })
+    end
+end

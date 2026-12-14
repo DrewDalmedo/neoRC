@@ -65,6 +65,9 @@ function M.argv(options, session)
     if mode then
         vim.list_extend(argv, { "--permission-mode", mode })
     end
+    if session.budget then
+        vim.list_extend(argv, { "--max-budget-usd", tostring(session.budget) })
+    end
     if session.resume then
         vim.list_extend(argv, { "--resume", session.resume })
         -- A conversation that goes on from an earlier message, as a new

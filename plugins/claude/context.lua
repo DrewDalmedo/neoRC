@@ -57,7 +57,7 @@ local function cut(lines, what)
 end
 
 local function one_line(text)
-    return (tostring(text or ""):gsub("%s*\n%s*", " "))
+    return (vim.trim(tostring(text or "")):gsub("%s*\n%s*", " "))
 end
 
 local function diagnostic_lines(ctx, list)

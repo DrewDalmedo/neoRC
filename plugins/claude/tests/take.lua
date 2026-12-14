@@ -166,7 +166,7 @@ return function(t)
         c.keys("u")
         t.ok("u brings a skipped hunk back", row_of("+line twenty-eight") ~= nil)
         t.eq("take, finish and rewind complete", c.lua("return { vim.fn.getcompletion('Claude ta', 'cmdline'), vim.fn.getcompletion('Claude fi', 'cmdline'), vim.fn.getcompletion('Claude rew', 'cmdline') }"),
-            { { "take" }, { "findings", "finish" }, { "rewind" } })
+            { { "take" }, { "findings", "finish", "fix" }, { "rewind" } })
 
         -- Finishing from the view.
         c.lua("vim.ui.select = function(items, _, done) done(items[3]) end")

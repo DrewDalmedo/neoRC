@@ -169,6 +169,15 @@ local function by_name()
     return map
 end
 
+--- What the board's agents have cost so far in this Neovim, in dollars.
+function M.total()
+    local total = 0
+    for _, agent in ipairs(M.agents()) do
+        if not agent.saved and agent.session.cost then total = total + agent.session.cost end
+    end
+    return total
+end
+
 -- The state in front of each agent's line, as virtual text.
 local function mark()
     if not valid() then return end
@@ -176,6 +185,11 @@ local function mark()
     local names = {}
     for name in pairs(agents) do names[name] = true end
     vim.api.nvim_buf_clear_namespace(view.buf, view.ns, 0, -1)
+    local total, last = M.total(), vim.api.nvim_buf_line_count(view.buf) - 1
+    if total > 0 then
+        pcall(vim.api.nvim_buf_set_extmark, view.buf, view.ns, last, 0,
+            { virt_lines = { { { ("%sTotal $%.2f"):format((" "):rep(13), total), "ClaudeDim" } } } })
+    end
     for row, line in ipairs(vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)) do
         local entry = M.parse_line(line, names)
         local label, group = "", "ClaudeDim"

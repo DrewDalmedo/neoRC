@@ -184,3 +184,29 @@ Differs from the plan:
 - "Merge" is a squash merge left staged, not a merge commit.
 
 Not checked: a merge with real conflicts in the take view, beyond the refusal; Windows and macOS.
+
+## Phase 9: the build loop, cost, earlier conversations
+
+Built: `:Claude fix`, the `makeprg`, `fix_rounds` and `budget` options, the total on the board, `:Claude sessions`.
+
+Try:
+
+1. In a project where `:make` works, break the build in two places and run `:Claude fix`. It should send the errors, build again after the turn, and say the build is clean.
+2. `:Claude fix 1` on something it can't fix in one round. It should stop with the rest in quickfix.
+3. Set `makeprg` for one project in `overrides.lua` and check `:Claude fix` uses it there and your own `makeprg` elsewhere, and that `:set makeprg?` is unchanged afterwards.
+4. `:Claude sessions` in a directory you've used Claude Code in from the terminal. Pick an old conversation and ask "what were we doing?".
+5. Run two board agents and compare the board's total with the two transcripts' costs.
+6. Set `budget = 0.05`, start a board agent on something long, and see what running out looks like in its transcript.
+
+Decide:
+
+- A default budget, now that there are real costs to look at. None is set.
+- Whether the loop should run in a board agent's worktree too. It only runs in your own directory, since `:make` builds what you have open.
+
+Differs from the plan:
+
+- Costs count from when Neovim started. A saved agent picked up later starts from nothing, because Claude Code reports cost per process.
+- Offering an agent's most-edited files as anchor slots isn't built.
+- No version number was bumped: this branch isn't for merging yet.
+
+Not checked: step 6 (what the CLI prints when a budget runs out) has never been run; `:make` with a real compiler; Windows, where `:make` goes through `cmd.exe`; the conversation list's path rule on Windows and macOS (checked on Linux against Claude Code 2.1.346's real files).

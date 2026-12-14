@@ -100,6 +100,9 @@ Compilers, language standards, and the workspace are lcclone's own settings, in 
 | `tools` | `true` | Give Claude the [editor tools](plugins/claude.md#editor-tools). `false` starts it without them |
 | `board_mode` | `"acceptEdits"` | The permission mode agents started from the [board](plugins/claude.md#the-dispatch-board) begin in |
 | `max_agents` | `4` | How many agents may be working at once before the board refuses to start another |
+| `budget` | `false` | The most a board agent may spend, in dollars, or `false` for no limit |
+| `makeprg` | `false` | What [`:Claude fix`](plugins/claude.md#the-build-loop) builds with instead of your `makeprg`: a string, or a table of directory to command |
+| `fix_rounds` | `3` | How many times `:Claude fix` sends the build's errors before it stops |
 | `agents_file` | `neo/claude.json` in Neovim's data directory | Where the list of [agents](plugins/claude.md#agents) is kept between Neovims |
 | `anchors` | `false` | Start each conversation's first prompt with the project's anchored files |
 

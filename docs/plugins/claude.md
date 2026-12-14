@@ -84,6 +84,8 @@ In the prompt:
 | `:Claude allow`, `always`, `deny` | Answer the waiting tool call from anywhere |
 | `:Claude agents` | List every [agent](#agents) with its state. `<leader>ka` does this |
 | `:Claude board` | Open the [dispatch board](#the-dispatch-board). `<leader>kb` does this |
+| `:Claude fix [rounds]` | Run the [build loop](#the-build-loop). `:Claude fix stop` ends it |
+| `:Claude sessions` | Pick up an [earlier conversation](#earlier-conversations) of the working directory |
 | `:Claude take` | Open the agent's work [against your branch](#taking-an-agents-work), hunk by hunk. The agent is the one whose transcript you're in |
 | `:Claude finish` | Merge, cherry-pick, keep or discard that agent's work, and remove its worktree |
 | `:Claude rewind` | Put that agent's files back to an [earlier turn](#checkpoints-and-rewind) |
@@ -141,6 +143,26 @@ When a turn ends, every hunk Claude changed in it is a quickfix entry at the fir
 | `:'<,'>Claude review` | The selected lines of the current file |
 
 A review is a run of its own, apart from the conversation: it doesn't see your transcript, and its cost is shown with its result. It may read files and run `git diff`, `git log`, `git show`, and `git status`, and nothing else. A new review replaces the last one's findings.
+
+## The build loop
+
+`:Claude fix` runs `:make`. If quickfix comes back with errors it sends them to Claude, waits for the turn to end, and runs `:make` again. It stops when the build is clean, or after three rounds with what's left in quickfix. `:Claude fix 5` allows five rounds; the `fix_rounds` option sets the default.
+
+The build is whatever `:make` runs for the buffer you're in: your `makeprg`, read through `errorformat`. The `makeprg` option overrides it, for every project or per directory:
+
+```lua
+claude = {
+    makeprg = { ["~/src/app"] = "cargo build", ["~/src/site"] = "npm run -s build" },
+},
+```
+
+`:make` blocks Neovim while it runs, as it always does. Interrupting the turn (`<C-c>`, `:Claude stop`) ends the loop, and so does `:Claude fix stop` once the running turn is over. The loop runs in the working directory's own conversation, not in a board agent's.
+
+## Earlier conversations
+
+`:Claude sessions` lists the working directory's earlier conversations, newest first, each by its age and first prompt. Choosing one makes it the current conversation: your next prompt picks it up. Its earlier messages aren't shown.
+
+The list is read from Claude Code's own files under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`). That layout isn't documented, so a Claude Code update can empty the list; `:Claude continue` doesn't depend on it. Reviews started with `:Claude review` are listed too, since each is a conversation of its own.
 
 ## Sending an earlier prompt again
 
@@ -227,6 +249,8 @@ A new line is the task itself. The agent is named after the task's first words, 
 | `gf` | Finish the agent: merge, cherry-pick, keep or discard |
 | `gR` | Redraw, dropping unsaved edits |
 | `g?` | List these keys |
+
+Each agent's cost so far shows at the end of its line, and the total under the last line. Both count from when this Neovim started. The `budget` option, a number of dollars, starts each board agent with that limit (Claude Code's `--max-budget-usd`); there is none by default.
 
 Board agents start in the `board_mode` permission mode, `acceptEdits` by default: they edit freely inside their worktree and still ask before running commands. Those requests show in the [permission queue](#the-permission-queue). The board refuses to start more agents than `max_agents` (4) working at once.
 
@@ -347,7 +371,7 @@ Set these in the `claude` section of `overrides.lua`. See [Configuration](../con
 
 This is a prototype.
 
-- Earlier conversations can be continued but not replayed, and there is no session picker.
+- Earlier conversations can be picked up but not replayed: their messages aren't shown.
 - Subagents' own messages aren't shown, only the tool call that started them.
 - A question that allows several answers takes one.
 - Images, slash-command completion, and Claude Code's IDE features (diff views, selection sharing) aren't there.

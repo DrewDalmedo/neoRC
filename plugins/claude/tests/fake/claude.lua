@@ -153,7 +153,15 @@ while true do
                 permissionMode = argv:match("%-%-permission%-mode (%S+)") or "default" })
         end
         local text = msg.message.content
-        if text:find("write", 1, true) then
+        if text:find("The build (", 1, true) then
+            -- Each such turn "fixes" one thing: the test's build passes
+            -- once the file has two lines.
+            local f = assert(io.open("fixed", "a"))
+            f:write("round\n")
+            f:close()
+            say("Fixed one.")
+            result()
+        elseif text:find("write", 1, true) then
             write_turn()
         elseif text:find("edit", 1, true) then
             edit_turn()

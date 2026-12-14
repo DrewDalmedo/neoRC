@@ -37,6 +37,14 @@ M.defaults = {
     -- How many agents may be working at once before the board refuses to
     -- start another.
     max_agents = 4,
+    -- The most a board agent may spend, in dollars (Claude Code's
+    -- --max-budget-usd), or false for no limit.
+    budget = false,
+    -- :Claude fix builds with :make. A string here is the makeprg to use
+    -- instead; a table maps a directory to the makeprg for projects in it.
+    makeprg = false,
+    -- How many times :Claude fix sends the build's errors before it stops.
+    fix_rounds = 3,
 }
 
 M.options = nil
@@ -79,6 +87,10 @@ local function check(opts)
         assert(type(opts.tools) == "boolean", "tools: true or false")
         assert(type(opts.board_mode) == "string", "board_mode: a string")
         assert(type(opts.max_agents) == "number" and opts.max_agents >= 1, "max_agents: a number")
+        assert(opts.budget == false or (type(opts.budget) == "number" and opts.budget > 0), "budget: a number of dollars, or false")
+        assert(opts.makeprg == false or type(opts.makeprg) == "string" or type(opts.makeprg) == "table",
+            "makeprg: a string, a table of directory to command, or false")
+        assert(type(opts.fix_rounds) == "number" and opts.fix_rounds >= 1, "fix_rounds: a number")
     end)
     if not ok then
         error("claude: bad option " .. tostring(err):gsub("^.-:%d+: ", ""), 0)

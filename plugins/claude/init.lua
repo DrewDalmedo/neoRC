@@ -22,6 +22,8 @@
 --   :Claude agents     every agent, with its state; pick one to open it
 --   :Claude board      the dispatch board: a line per agent, edited to
 --                      start, steer and stop them
+--   :Claude fix        build, send the errors, build again, until it's clean
+--   :Claude sessions   pick up an earlier conversation of this directory
 --   :Claude take       an agent's work against your branch, hunk by hunk
 --   :Claude finish     merge, cherry-pick, keep or discard an agent's work
 --   :Claude rewind     put an agent's files back to an earlier turn
@@ -109,6 +111,7 @@ local function start(session)
             at = session.id and session.resume_at or nil,
             continue = session.continue,
             mode = session.mode,
+            budget = session.agent.worktree and options.budget or nil,
         }),
         cwd = session.cwd,
         on_message = function(msg)
@@ -141,6 +144,11 @@ local function start(session)
             end
             ui.refresh(session)
             registry.touch()
+            if msg.type == "result" and session.after_turn then
+                local after = session.after_turn
+                session.after_turn = nil
+                after(msg)
+            end
         end,
         on_exit = function(code, stderr)
             if session.proc ~= proc then return end
@@ -148,6 +156,11 @@ local function start(session)
             session.out = nil
             session:exited(code, stderr)
             session.failed = code ~= 0 or nil
+            if session.after_turn then
+                local after = session.after_turn
+                session.after_turn = nil
+                after(nil)
+            end
             ui.refresh(session)
             registry.touch()
         end,
@@ -317,6 +330,37 @@ function M.new(opts)
         session:notice("Continuing this directory's last conversation.")
     end
     ui.show(session)
+end
+
+--- Picks up the conversation `id` in the working directory's session.
+function M.resume(id)
+    local session = M.session()
+    stop(session)
+    session:reset()
+    session.id = id
+    registry.touch()
+    session:notice("Your next prompt picks up the conversation " .. id:sub(1, 8) .. ". Its earlier messages aren't shown.")
+    ui.show(session)
+end
+
+--- Lists the working directory's earlier conversations to pick one up.
+function M.sessions()
+    local sessions = require("neo.plugins.claude.sessions")
+    local root = M.session().cwd
+    local list = sessions.list(root)
+    if #list == 0 then
+        notify("no earlier conversations found for " .. vim.fn.fnamemodify(root, ":~"))
+        return
+    end
+    local items = {}
+    for _, entry in ipairs(list) do
+        items[#items + 1] = { display = ("%4s  %s"):format(sessions.ago(entry.time), entry.prompt:sub(1, 120)), id = entry.id }
+    end
+    require("neo.plugins.picker").open({
+        title = " Earlier conversations ",
+        items = items,
+        on_select = function(item) M.resume(item.id) end,
+    })
 end
 
 --- Called when the transcript's buffer is wiped.
@@ -576,6 +620,19 @@ local COMMANDS = {
     deny = function() M.answer("deny") end,
     agents = function() M.agents() end,
     board = function() require("neo.plugins.claude.board").open() end,
+    fix = function(args)
+        local loop = require("neo.plugins.claude.loop")
+        local session = M.session()
+        if args[1] == "stop" then
+            loop.stop(session)
+        elseif args[1] and not tonumber(args[1]) then
+            notify("fix takes a number of rounds, or stop", vim.log.levels.ERROR)
+        else
+            ui.show(session)
+            loop.fix(session, tonumber(args[1]))
+        end
+    end,
+    sessions = function() M.sessions() end,
     take = function() require("neo.plugins.claude.take").open(M.current_session().agent) end,
     finish = function() require("neo.plugins.claude.take").finish(M.current_session().agent) end,
     rewind = function()
@@ -622,6 +679,8 @@ local function complete(lead, line)
         list = MODES
     elseif words[2] == "findings" and #words == 3 then
         list = { "clear" }
+    elseif words[2] == "fix" and #words == 3 then
+        list = { "stop" }
     elseif words[2] == "add" and #words == 3 then
         list = context.order
     elseif words[2] == "prompt" and #words == 3 then

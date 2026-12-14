@@ -1,12 +1,12 @@
 # Plan: Wiki
 
-Status: draft, nothing implemented. The open choices at the end need an answer before phase 1 starts; the first is decided, and so are checkboxes in the last.
+Status: nothing implemented. The first eleven choices at the end are decided. Two new ones, both about the project page toggle, have a pick and no answer yet.
 
 ## Goal
 
 A personal wiki of plain markdown files that works like VimWiki: an index page, links you follow with `<CR>` and that create the page they point to, `<BS>` to go back. On top of that:
 
-- every project the Projects picker lists has a notes page of its own, one key away from inside the project
+- every project the Projects picker lists has a notes page of its own. One key toggles to it from anywhere in the project, and back to where you were
 - the index is your own file, with one marked block the plugin keeps filled with a link to every project's page
 
 Only markdown: `.md` files, standard `[text](target.md)` links, filetype `markdown`. The wiki stays readable in any other editor or renderer, and there is no data file beside it.
@@ -144,18 +144,46 @@ Out of scope for the first version: reference-style links (`[text][ref]`), `[[wi
 | Command | Key | Action |
 |---|---|---|
 | `:Wiki` | `<leader>ww` | Open the index |
-| `:Wiki project [name]` | `<leader>wp` | Open the notes page of the project you're in, or of the named one |
+| `:Wiki project` | `<leader>wp`, `<C-'>` | Toggle between where you are and the notes page of the project you're in |
+| `:Wiki project {name}` | | Open the named project's notes page |
 | `:Wiki projects` | | Insert the project block at the cursor, or refresh it |
 | `:Wiki dir` | | Print where the wiki is |
-| `:Wiki pages` | `<leader>wf` | Find a page by name (phase 4) |
-| `:Wiki grep` | `<leader>wg` | Search all pages (phase 4) |
-| `:Wiki rename [new]` | | Rename the current page and update links to it (phase 5) |
+| `:Wiki pages` | `<leader>wf` | Find a page by name (phase 3) |
+| `:Wiki grep` | `<leader>wg` | Search all pages (phase 3) |
+| `:Wiki rename [new]` | | Rename the current page and update links to it (phase 4) |
 
 One command with subcommands and completion, as `:Projects` and `:Anchor` have. `<leader>w` is unused today. Global keys go in `keybinds/wiki.lua`, registered in `keybinds/init.lua`.
 
-`:Wiki project` with no name uses the window's working directory, matched against the picker's projects by real path. When the working directory isn't a project, it says so and opens the picker of project pages. `:Wiki project <Tab>` completes `tag/name`.
+`:Wiki project <Tab>` completes `tag/name`. Opening a wiki page never changes the working directory.
 
-Opening a wiki page never changes the working directory.
+## The project page toggle
+
+The requirement: the current project's notes are one key combination away at all times, to jot something down and return.
+
+| Key | Mode | Action |
+|---|---|---|
+| `<leader>wp` | Normal | Toggle |
+| `<C-'>` | Normal, Visual, Insert, Terminal | Toggle, leaving the mode first |
+
+A leader key can't be typed in Insert or Terminal mode, so a second key covers those. `<C-'>` sits next to `<C-;>`, which already saves in every mode here, and needs the same kind of terminal or GUI that `<C-;>` and `<C-CR>` already need.
+
+**Going to the page.** From any buffer that isn't a wiki page, the key opens the page of the project the window is in, in the current window:
+
+- The project is the window's working directory, matched against the picker's projects by real path through `projects.find`. `:lcd` and `:tcd` count, as they do for Anchor.
+- The place you left is remembered for that window: the buffer and its view (cursor, scroll).
+- A page that doesn't exist yet opens as a new buffer holding `# <project name>`, unmodified, so leaving without typing creates nothing.
+- A page you've visited before opens where you last were in it.
+- When the working directory isn't a project, the key opens the wiki index instead and says why. It still toggles back. The key always lands somewhere you can write.
+
+**Coming back.** From any wiki page, in a window that remembers a place, the key returns to it:
+
+- The page is written first if it has changes, so notes are never left unsaved in a hidden buffer. A write that fails keeps you on the page with the error.
+- The buffer and view come back as they were. It works for a Harbor listing, a Keel view or a terminal as well as a file, since those buffers are hidden and not wiped. From a terminal you return to the buffer in Normal mode.
+- Following links from the project page doesn't lose the place: the key returns from whichever wiki page you ended up on.
+- If the buffer you left is gone, it says so and stays on the page.
+- On a wiki page in a window that remembers nothing (you opened the page with `:e`), the key goes to the alternate buffer, as `<C-h>` does here, and says so when there isn't one.
+
+Each window remembers its own place, and the memory goes with the window. A project switch closes every window but one and deletes the buffers, so it starts clean.
 
 ## Configuration
 
@@ -197,11 +225,12 @@ plugins/wiki/
   paths.lua      the wiki directory, slug(), is a file inside the wiki, relative targets
   link.lua       find the link under the cursor, parse and build targets, wrap a word
   nav.lua        follow, back, next and previous link, buffer-local keys
+  toggle.lua     the project page toggle and each window's remembered place
   list.lua       checkbox toggling: one pure function from lines to lines
   index.lua      render the project block into a list of lines; apply it to a buffer
   projects.lua   the only module that calls neo.plugins.projects: items to pages, find by cwd
   test.lua       the standalone runner
-  tests/         slug.lua, link.lua, list.lua, index.lua, nav.lua, projects.lua
+  tests/         slug.lua, link.lua, list.lua, index.lua, nav.lua, projects.lua, toggle.lua
 keybinds/wiki.lua
 docs/plugins/wiki.md
 ```
@@ -214,12 +243,11 @@ docs/plugins/wiki.md
 
 Each phase ends with passing tests on all three platforms and is usable on its own.
 
-1. **Pages, links and checkboxes.** `paths`, `link`, `nav`, `list`, the `dir` option, `:Wiki` opening a plain index from the template, the buffer-local keys including `<C-Space>`, creating directories on write. At this point it is a small VimWiki.
-2. **Project pages.** `projects.find`, `wiki/projects.lua`, `slug()` collisions, `:Wiki project` and `<leader>wp`.
-3. **The generated block.** `index.lua`, the markers, the union with pages on disk, the refresh points, `:Wiki projects`.
-4. **Finding.** `:Wiki pages` and `:Wiki grep` on the shared picker, through Scope's `scan_async` and `grep.run`.
-5. **Renames.** `:Wiki rename` rewriting links in other pages, and the Harbor hook: renaming a page in Harbor updates links to it, and renaming a project's directory moves its wiki directory. Until then a renamed project just gets a new page, and the old one stays listed, because nothing in the wiki is ever deleted by the plugin.
-6. **Docs and release.** `docs/plugins/wiki.md`, the keybinding and configuration pages, the README table, the layout in `development.md`. A new plugin, commands, keys, and an option make this a minor version.
+1. **Pages, links, checkboxes and the project page toggle.** `paths`, `link`, `nav`, `list`, the `dir` option, `:Wiki` opening a plain index from the template, the buffer-local keys including `<C-Space>`, creating directories on write. Then project pages, which the toggle needs: `projects.find`, `wiki/projects.lua`, `slug()` collisions, `toggle.lua`, `:Wiki project`, `<leader>wp` and `<C-'>`. The toggle was a phase of its own before it became the main requirement.
+2. **The generated block.** `index.lua`, the markers, the union with pages on disk, the refresh points, `:Wiki projects`.
+3. **Finding.** `:Wiki pages` and `:Wiki grep` on the shared picker, through Scope's `scan_async` and `grep.run`.
+4. **Renames.** `:Wiki rename` rewriting links in other pages, and the Harbor hook: renaming a page in Harbor updates links to it, and renaming a project's directory moves its wiki directory. Until then a renamed project just gets a new page, and the old one stays listed, because nothing in the wiki is ever deleted by the plugin.
+5. **Docs and release.** `docs/plugins/wiki.md`, the keybinding and configuration pages, the README table, the layout in `development.md`. A new plugin, commands, keys, and an option make this a minor version.
 
 ## Tests
 
@@ -235,22 +263,25 @@ What needs the most care:
 - **Two machines.** The same wiki rendered with two different `dirs` orders gives the same block. A page with no project on this machine stays listed.
 - **Links.** Parentheses and spaces in targets, several links on one line, the cursor on the text or the target, multibyte text before the link, anchors, `..` out of the wiki directory.
 - **Checkboxes.** Each list marker, nested and indented items, tabs, a box with text that itself contains `[ ]`, a mixed Visual selection, lines that aren't list items, one undo step.
+- **The toggle.** There and back restores the buffer and the view; from Insert and Terminal mode; back after following links; a changed page is written on the way back and a failed write stays put; the buffer you left was wiped; two windows each keep their own place; a working directory that isn't a project lands on the index; a new page left untouched creates no file.
 - **Collisions.** Two projects with the same tag and name, and two that differ only in case.
 
 To check on Neovim 0.10.4 before relying on them, since Neovim isn't installed where this plan was written: that `vim.fs.normalize` collapses `..` (otherwise `paths.lua` does it itself), that `vim.ui.open` behaves the same on all three platforms, and whether the bundled markdown ftplugin maps any of `<CR>`, `<BS>`, `<Tab>`.
 
-## Open choices
+## Choices
 
-Each has the option the plan above assumes.
+Choices 1 to 11 are decided: Drew accepted the picks, on the condition that the project page is one key combination away at all times, which [the toggle](#the-project-page-toggle) covers. Choices 12 and 13 are new with the toggle and still open.
 
 1. **Where notes live.** Decided: one central wiki directory, by default `stdpath("data")/neo/wiki`, with the `dir` option to move it. It was `~/wiki` in the first draft. The consequences are under [Where the wiki lives](#where-the-wiki-lives).
-2. **How a project maps to a page.** By tag and name, or by path. **Pick: tag and name.** It works across machines and needs no data file. The cost is that a renamed project gets a new page until phase 5.
-3. **A directory or a single file per project.** **Pick: a directory with `index.md`.** Sub-pages stay with their project. The cost is a longer link in the index.
-4. **What the generated block lists.** Only this machine's projects, or those plus every project page on disk. **Pick: both.** Notes never drop out of the index, and a synced wiki doesn't churn between machines.
-5. **File entries.** The picker lists single files such as `~/.wezterm.lua` as projects. **Pick: list them and give them pages**, since the block mirrors the picker. `<leader>wp` still goes by the working directory, so it never lands on one.
-6. **When the block refreshes.** On read, on `:Wiki`, and before a write, writing at once when the buffer was clean. The alternative is a manual `:Wiki projects` only, as `:VimwikiGenerateLinks` is. **Pick: automatic**, since the request is for a list that fills itself.
-7. **Link syntax.** Standard markdown links only, or `[[wikilinks]]` as well. **Pick: markdown only**, so pages render anywhere.
-8. **Scope of the keys.** Only markdown files inside the wiki, or every markdown file. **Pick: inside the wiki only.** `<CR>`, `<BS>` and `<Tab>` are too common to change everywhere.
-9. **Global keys.** `<leader>ww`, `<leader>wp`, `<leader>wf`, `<leader>wg`. **Pick: these.** `<leader>ww` is VimWiki's own, and the prefix is free.
-10. **Name.** `wiki` and `:Wiki`, or a name in the style of Keel, Harbor and Anchor, such as Logbook. **Pick: `wiki`**, as Projects and Picker are named for what they are.
-11. **Extras.** Decided for checkboxes: toggling is in, in phase 1, on `<C-Space>`. Diary pages are the other VimWiki feature this leaves out. **Pick: keep diary pages out of the first version** and decide after using it.
+2. **How a project maps to a page.** By tag and name, or by path. **Decided: tag and name.** It works across machines and needs no data file. The cost is that a renamed project gets a new page until phase 4.
+3. **A directory or a single file per project.** **Decided: a directory with `index.md`.** Sub-pages stay with their project. The cost is a longer link in the index.
+4. **What the generated block lists.** Only this machine's projects, or those plus every project page on disk. **Decided: both.** Notes never drop out of the index, and a synced wiki doesn't churn between machines.
+5. **File entries.** The picker lists single files such as `~/.wezterm.lua` as projects. **Decided: list them and give them pages**, since the block mirrors the picker. The toggle still goes by the working directory, so it never lands on one.
+6. **When the block refreshes.** On read, on `:Wiki`, and before a write, writing at once when the buffer was clean. The alternative is a manual `:Wiki projects` only, as `:VimwikiGenerateLinks` is. **Decided: automatic**, since the request is for a list that fills itself.
+7. **Link syntax.** Standard markdown links only, or `[[wikilinks]]` as well. **Decided: markdown only**, so pages render anywhere.
+8. **Scope of the keys.** Only markdown files inside the wiki, or every markdown file. **Decided: inside the wiki only.** `<CR>`, `<BS>` and `<Tab>` are too common to change everywhere.
+9. **Global keys.** `<leader>ww`, `<leader>wp`, `<leader>wf`, `<leader>wg`. **Decided: these.** `<leader>ww` is VimWiki's own, and the prefix is free.
+10. **Name.** `wiki` and `:Wiki`, or a name in the style of Keel, Harbor and Anchor, such as Logbook. **Decided: `wiki`**, as Projects and Picker are named for what they are.
+11. **Extras.** Decided for checkboxes: toggling is in, in phase 1, on `<C-Space>`. Diary pages are the other VimWiki feature this leaves out. **Decided: diary pages stay out of the first version.**
+12. **The toggle's key outside Normal mode.** `<leader>wp` can't work in Insert or Terminal mode. The options are a second key that works in every mode, or Normal mode only. **Pick: add `<C-'>`** in Normal, Visual, Insert and Terminal mode, beside `<C-;>`.
+13. **Where the page opens.** In the current window, or in a float over it. **Pick: the current window.** Links, `<BS>` and splits then behave as on any wiki page, and the toggle back restores the view exactly. A float would keep your code visible behind the notes, but it is small and is a second kind of window to maintain.

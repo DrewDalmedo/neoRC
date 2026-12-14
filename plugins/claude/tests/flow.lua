@@ -22,13 +22,15 @@ return function(t)
         c.keys("hello<Esc>:w<CR>")
         c.idle()
         t.eq("a turn", c.transcript(), {
-            "# You", "", "hello", "",
-            "# Claude", "", "Hello from the fake, turn 1.", "",
+            "You", "", "hello", "",
+            "Claude", "", "Hello from the fake, turn 1.", "",
             "  1.2s · $0.01",
         })
+        t.ok("the prompt's statusline says what to do",
+            c.lua("return vim.api.nvim_eval_statusline(vim.wo.statusline, {}).str"):find("Prompt · :w sends", 1, true))
         t.eq("sending empties the prompt", c.lua("return { vim.api.nvim_buf_get_lines(0, 0, -1, false), vim.bo.modified }"), { { "" }, false })
-        t.ok("the winbar shows the model and state",
-            c.lua("return vim.wo[vim.fn.bufwinid(claude.session().view.buf)].winbar"):find("fake-model · idle", 1, true))
+        t.ok("the statusline shows the model and state",
+            c.lua("local w = vim.fn.bufwinid(claude.session().view.buf) return vim.api.nvim_eval_statusline(vim.wo[w].statusline, { winid = w }).str"):find("fake-model · idle", 1, true))
 
         c.keys(":w<CR>")
         t.eq("an empty prompt isn't sent", { #c.transcript(), c.lua("return notes[#notes]") }, { 9, "claude: write a prompt first" })
@@ -61,12 +63,14 @@ return function(t)
             end
         ]])
         c.keys("<Tab>")
-        t.ok("<Tab> expands a tool call", has(c.transcript(), "    File created"))
+        t.ok("<Tab> expands a tool call", has(c.transcript(), "    + hi"))
+        t.ok("without an edit's own report", not has(c.transcript(), "File created"))
         c.keys("<Tab>")
-        t.ok("and collapses it", not has(c.transcript(), "    File created"))
+        t.ok("and collapses it", not has(c.transcript(), "    + hi"))
         c.keys("<CR>")
         t.eq("<CR> opens the tool call's file in a file window",
             c.lua("return vim.fs.normalize(vim.api.nvim_buf_get_name(0))"), dir .. "/hello.txt")
+        t.eq("a file window keeps your statusline", c.lua("return vim.wo.statusline == vim.go.statusline"), true)
         t.eq("without taking the transcript's window",
             c.lua("return vim.fn.bufwinid(claude.session().view.buf) ~= -1"), true)
 
@@ -110,8 +114,8 @@ return function(t)
         t.ok("options reach the command line",
             lines:find("--model opus --permission-mode plan --add-dir lib", 1, true))
         t.ok("the first start resumes nothing", not lines:find("--resume", 1, true))
-        t.ok("the winbar shows a mode that isn't the default",
-            c.lua("return vim.wo[vim.fn.bufwinid(claude.session().view.buf)].winbar"):find("· plan ·", 1, true))
+        t.ok("the statusline shows a mode that isn't the default",
+            c.lua("local w = vim.fn.bufwinid(claude.session().view.buf) return vim.api.nvim_eval_statusline(vim.wo[w].statusline, { winid = w }).str"):find("· plan ·", 1, true))
 
         -- Interrupt.
         c.send("slow one")
@@ -151,6 +155,9 @@ return function(t)
         -- Toggle, and adding context.
         c.keys(":Claude<CR>")
         t.eq("from inside, :Claude closes both windows", c.lua("return #vim.api.nvim_tabpage_list_wins(0)"), 1)
+        c.keys(":Claude<CR><Esc>:only<CR>:enew<CR>")
+        t.eq("a window that moves on to another buffer is yours again",
+            c.lua("return { vim.wo.statusline == vim.go.statusline, vim.wo.fillchars == vim.go.fillchars, vim.w.claude_window }"), { true, true })
         c.lua([[
             local dir = ...
             vim.fn.writefile({ "one", "two", "three" }, dir .. "/notes.lua")

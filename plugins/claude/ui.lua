@@ -5,6 +5,9 @@
 --                           session as Claude writes
 --   claude-prompt://<dir>   the prompt: editable, and :w sends it
 --
+-- Each window's statusline is the plugin's own: the session's state under
+-- the transcript, and what to do under the prompt.
+--
 -- The transcript follows new text while the cursor is on its last line,
 -- as a log does: move up to read and it stays put, G follows again.
 local malleable = require("neo.plugins.malleable")
@@ -26,18 +29,81 @@ local LINKS = {
     ClaudeDelete = "DiffDelete",
 }
 
+local STATUSLINE = "%{%v:lua.require'neo.plugins.claude.ui'.bar()%}"
+
+-- buffer -> { session, kind }, for the statusline.
+local bars = {}
+
+local function blend(fg, bg, amount)
+    local function channel(shift)
+        local a, b = math.floor(fg / shift) % 256, math.floor(bg / shift) % 256
+        return math.floor(a * amount + b * (1 - amount) + 0.5) * shift
+    end
+    return channel(65536) + channel(256) + channel(1)
+end
+
+-- Some colorschemes (Neovim's own) give DiffAdd a background and DiffDelete
+-- only a colour, so a diff's two halves don't match. A side without a
+-- background gets one, tinted with its own colour.
+local function diff_group(name, link)
+    local hl = vim.api.nvim_get_hl(0, { name = link, link = false })
+    local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+    if hl.bg or not hl.fg or not normal.bg then
+        vim.api.nvim_set_hl(0, name, { link = link, default = true })
+    else
+        vim.api.nvim_set_hl(0, name, { fg = normal.fg, bg = blend(hl.fg, normal.bg, 0.3), default = true })
+    end
+end
+
 local function define()
     for name, link in pairs(LINKS) do
-        vim.api.nvim_set_hl(0, name, { link = link, default = true })
+        if name == "ClaudeAdd" or name == "ClaudeDelete" then
+            diff_group(name, link)
+        else
+            vim.api.nvim_set_hl(0, name, { link = link, default = true })
+        end
     end
 end
 
 function M.setup()
     define()
+    local group = vim.api.nvim_create_augroup("neo.claude.ui", { clear = true })
     vim.api.nvim_create_autocmd("ColorScheme", {
-        group = vim.api.nvim_create_augroup("neo.claude.highlight", { clear = true }),
+        group = group,
         callback = define,
     })
+    -- A window that goes on to show another buffer gets your statusline
+    -- and filler characters back.
+    vim.api.nvim_create_autocmd("BufWinEnter", {
+        group = group,
+        callback = function(ev)
+            local win = vim.api.nvim_get_current_win()
+            if vim.w[win].claude_window and not bars[ev.buf] then
+                vim.w[win].claude_window = nil
+                vim.wo[win].statusline = ""
+                vim.wo[win].fillchars = ""
+                vim.wo[win].winfixheight = false
+            end
+        end,
+    })
+end
+
+--- The statusline of a window showing one of the views: the session's
+--- state under the transcript, and what to do under the prompt.
+function M.bar()
+    local win = vim.g.statusline_winid or vim.api.nvim_get_current_win()
+    local bar = bars[vim.api.nvim_win_get_buf(win)]
+    if not bar then return "%f" end
+    if bar.kind == "prompt" then
+        return " Prompt · :w sends · g? keys%=%l,%c "
+    end
+    local session = bar.session
+    local parts = { "Claude" }
+    if session.model then parts[#parts + 1] = session.model end
+    if session.mode and session.mode ~= "default" then parts[#parts + 1] = session.mode end
+    parts[#parts + 1] = session:status()
+    if session.cost then parts[#parts + 1] = ("$%.2f"):format(session.cost) end
+    return " " .. (table.concat(parts, " · "):gsub("%%", "%%%%")) .. "%=%P "
 end
 
 local function claude()
@@ -57,15 +123,6 @@ end
 
 -- Drawing -------------------------------------------------------------------
 
-local function winbar(session)
-    local parts = { "Claude" }
-    if session.model then parts[#parts + 1] = session.model end
-    if session.mode and session.mode ~= "default" then parts[#parts + 1] = session.mode end
-    parts[#parts + 1] = session:status()
-    if session.cost then parts[#parts + 1] = ("$%.2f"):format(session.cost) end
-    return " " .. (table.concat(parts, " · "):gsub("%%", "%%%%")) .. " "
-end
-
 local function draw(session)
     local view = session.view
     if not valid(view) then return end
@@ -79,12 +136,18 @@ local function draw(session)
         })
         session.rows, session.heads = out.rows, out.heads
         for _, mark in ipairs(out.marks) do
-            pcall(vim.api.nvim_buf_set_extmark, view.buf, view.ns, mark[1], 0, { line_hl_group = mark[2] })
+            if mark[3] then
+                pcall(vim.api.nvim_buf_set_extmark, view.buf, view.ns, mark[1], mark[3],
+                    { end_col = mark[4], hl_group = mark[2] })
+            else
+                -- Both, so the colour fills the row and wins over the
+                -- syntax's on the text.
+                local length = #out.lines[mark[1] + 1]
+                pcall(vim.api.nvim_buf_set_extmark, view.buf, view.ns, mark[1], 0,
+                    { end_col = length, hl_group = mark[2], line_hl_group = mark[2] })
+            end
         end
-        local bar = winbar(session)
-        for _, win in ipairs(vim.fn.win_findbuf(view.buf)) do
-            pcall(vim.api.nvim_set_option_value, "winbar", bar, { scope = "local", win = win })
-        end
+        vim.cmd("redrawstatus!")
     end)
 end
 
@@ -207,9 +270,13 @@ local function ensure_views(session)
             filetype = "claude",
             keys = transcript_keys(session),
             on_reload = function() draw(session) end,
-            on_wipe = function() claude().forget(session) end,
+            on_wipe = function(v)
+                bars[v.buf] = nil
+                claude().forget(session)
+            end,
         })
         session.view = view
+        bars[view.buf] = { session = session, kind = "transcript" }
         if created then markdown(view.buf) end
     end
     if not valid(session.input) then
@@ -218,6 +285,7 @@ local function ensure_views(session)
             filetype = "claude_prompt",
             editable = true,
             keys = prompt_keys(session),
+            on_wipe = function(v) bars[v.buf] = nil end,
             on_write = function(v, done)
                 local lines = vim.api.nvim_buf_get_lines(v.buf, 0, -1, false)
                 local text = vim.trim(table.concat(lines, "\n"))
@@ -235,6 +303,7 @@ local function ensure_views(session)
             end,
         })
         session.input = view
+        bars[view.buf] = { session = session, kind = "prompt" }
         if created then markdown(view.buf) end
     end
 end
@@ -243,7 +312,16 @@ local function plain(win)
     local wo = vim.wo[win][0]
     wo.number, wo.relativenumber, wo.spell, wo.list = false, false, false, false
     wo.signcolumn, wo.foldcolumn = "no", "0"
-    wo.wrap, wo.linebreak = true, true
+    -- (on the prompt's empty line it would read as one more bar)
+    wo.cursorline = false
+    -- (wrapped lines keep their indent, so a tool call's output stays
+    -- under it)
+    wo.wrap, wo.linebreak, wo.breakindent = true, true, true
+    -- No ~ under the text, and the plugin's own line in place of the
+    -- buffer's name. Both are undone when the window shows something else.
+    vim.w[win].claude_window = true
+    vim.wo[win].fillchars = (vim.o.fillchars ~= "" and (vim.o.fillchars .. ",") or "") .. "eob: "
+    vim.wo[win].statusline = STATUSLINE
 end
 
 --- Shows the transcript with the prompt under it, and goes to the prompt.
@@ -257,7 +335,6 @@ function M.show(session)
         win = vim.api.nvim_get_current_win()
         vim.api.nvim_win_set_buf(win, session.view.buf)
         plain(win)
-        vim.wo[win][0].cursorline = false
     end
     local prompt_win = tab_win(session.input.buf)
     if not prompt_win then
@@ -267,8 +344,6 @@ function M.show(session)
         vim.api.nvim_win_set_buf(prompt_win, session.input.buf)
         plain(prompt_win)
         vim.wo[prompt_win].winfixheight = true
-        pcall(vim.api.nvim_set_option_value, "winbar", " Prompt · :w sends · g? keys ",
-            { scope = "local", win = prompt_win })
     end
     draw(session)
     vim.api.nvim_set_current_win(prompt_win)

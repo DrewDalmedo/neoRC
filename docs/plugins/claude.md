@@ -7,24 +7,26 @@ It needs the `claude` command on your `PATH`, already signed in. Nothing starts 
 ## The two buffers
 
 ```text
- Claude · claude-fable-5-2 · needs permission · $0.26
-# You
+You
 
 calc.lua's add subtracts. Fix it.
 
-# Claude
+Claude
 
 > Read  calc.lua
 ? Edit  calc.lua  (needs permission)
     -     return a - b
     +     return a + b
     a allow · A always allow · d deny
-─────────────────────────────────────────────────────
- Prompt · :w sends · g? keys
 
+ Claude · claude-fable-5-2 · needs permission
+ 
+ Prompt · :w sends · g? keys
 ```
 
-The top buffer is the transcript. It is read-only, so every motion, search, and yank works on it, and `:w notes.md` saves a copy as Markdown.
+![A tool call waiting for permission](claude/1-permission.png)
+
+The top buffer is the transcript, with the session's model, state, and cost on the statusline under it. It is read-only, so every motion, search, and yank works on it, and `:w notes.txt` saves a copy.
 
 The bottom buffer is the prompt. Write in it as you would in any buffer, then save it with `:w` (or `<C-;>`) to send it. A prompt sent while Claude is working joins the turn that's running.
 

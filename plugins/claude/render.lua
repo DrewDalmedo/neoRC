@@ -4,10 +4,11 @@
 -- each line back to the block it shows.
 --
 --   local out = render.render(session)
---   out.lines   the buffer's lines (Markdown, so :w notes.md keeps a copy)
+--   out.lines   the buffer's lines
 --   out.rows    row (from 1) -> block
---   out.heads   rows of the "# You" headings, for jumping between turns
---   out.marks   { row (from 0), group }: whole-line highlights
+--   out.heads   rows of the "You" headings, for jumping between turns
+--   out.marks   { row (from 0), group } for a whole line, or
+--               { row, group, col, end_col } for part of one
 local M = {}
 
 local MAX_RESULT_LINES = 30
@@ -48,6 +49,24 @@ function M.summary(session, tool)
     return ""
 end
 
+-- Tools whose result only repeats what the call already shows.
+local QUIET = { Edit = true, MultiEdit = true, Write = true, NotebookEdit = true }
+
+-- What a tool call answered, as lines for a reader: without the notes
+-- Claude Code adds for the model, Read's line numbers, or blank ends.
+local function result_lines(tool)
+    local text = tool.result:gsub("<system%-reminder>.-</system%-reminder>", "")
+    local lines = split(text)
+    if tool.name == "Read" then
+        for i, line in ipairs(lines) do
+            lines[i] = line:gsub("^%s*%d+[\t→]", "", 1)
+        end
+    end
+    while #lines > 0 and vim.trim(lines[#lines]) == "" do lines[#lines] = nil end
+    while #lines > 0 and vim.trim(lines[1]) == "" do table.remove(lines, 1) end
+    return lines
+end
+
 local function capped(lines, max)
     if #lines <= max then return lines, nil end
     local kept = {}
@@ -80,10 +99,14 @@ local function input_lines(tool, detail)
             end
         end
     else
-        local keys = vim.tbl_keys(input)
+        -- (the heading line shows the path already)
+        local keys = vim.tbl_filter(function(key)
+            return key ~= "file_path" and key ~= "notebook_path"
+        end, vim.tbl_keys(input))
         table.sort(keys)
         for _, key in ipairs(keys) do
             local value = input[key]
+
             if type(value) ~= "string" then
                 local ok, encoded = pcall(vim.json.encode, value)
                 value = ok and encoded or tostring(value)
@@ -117,19 +140,27 @@ local function tool_lines(session, tool, add)
     end
     local group = "ClaudeTool"
     if pending then group = "ClaudeAsk" elseif tool.is_error then group = "ClaudeError" end
-    add(("%s %s%s%s"):format(marker, tool.name, summary ~= "" and ("  " .. summary) or "", note), tool, group)
+    -- The marker, the name, what it's about, and its state, each its own
+    -- colour (the summary keeps the text's).
+    local head = marker .. " " .. tool.name
+    local body = head .. (summary ~= "" and ("  " .. summary) or "")
+    local parts = { { "ClaudeDim", 0, #marker }, { group, #marker + 1, #head } }
+    if note ~= "" then
+        parts[3] = { pending and "ClaudeAsk" or "ClaudeDim", #body, #body + #note }
+    end
+    add(body .. note, tool, parts)
     if not open then return end
 
     local function detail(text, hl)
-        add(INDENT .. text, tool, hl)
+        add(text == "" and "" or (INDENT .. text), tool, hl)
     end
     input_lines(tool, detail)
     if pending then
         local always = permission.suggestions and #permission.suggestions > 0
         detail(always and "a allow · A always allow · d deny" or "a allow · d deny", "ClaudeAsk")
     end
-    if tool.result and tool.result ~= "" then
-        local lines, more = capped(split(tool.result), MAX_RESULT_LINES)
+    if tool.result and tool.result ~= "" and (tool.is_error or not QUIET[tool.name]) then
+        local lines, more = capped(result_lines(tool), MAX_RESULT_LINES)
         for _, line in ipairs(lines) do
             detail(line, tool.is_error and "ClaudeError" or "ClaudeDim")
         end
@@ -143,7 +174,13 @@ function M.render(session)
     local function add(text, block, group)
         out.lines[#out.lines + 1] = text
         if block then out.rows[#out.lines] = block end
-        if group then out.marks[#out.marks + 1] = { #out.lines - 1, group } end
+        if type(group) == "table" then
+            for _, part in ipairs(group) do
+                out.marks[#out.marks + 1] = { #out.lines - 1, part[1], part[2], part[3] }
+            end
+        elseif group then
+            out.marks[#out.marks + 1] = { #out.lines - 1, group }
+        end
     end
     local function gap()
         if #out.lines > 0 and out.lines[#out.lines] ~= "" then add("") end
@@ -154,7 +191,7 @@ function M.render(session)
         if speaker == who then return end
         speaker = who
         gap()
-        add("# " .. who, nil, who == "You" and "ClaudeUser" or "ClaudeAssistant")
+        add(who, nil, who == "You" and "ClaudeUser" or "ClaudeAssistant")
         if who == "You" then out.heads[#out.heads + 1] = #out.lines end
         add("")
     end

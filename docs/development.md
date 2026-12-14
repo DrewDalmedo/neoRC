@@ -15,6 +15,7 @@ plugins/
   harbor/           Editable file explorer
   projects/         Project picker
   anchor/           Per-project file slots
+  wiki/             Markdown notes and project pages
   scope/            File finding and live grep
   lc/               lcclone integration
   syntax/           Declarative highlighting
@@ -55,6 +56,8 @@ picker.open({
 ```
 
 The full option and controller reference is at the top of `plugins/picker/init.lua`.
+
+The statusline is `plugins/picker/statusline.lua`. A plugin can name its own buffers there with `add_labeler(fn)`, as the Wiki does for its pages. The hooks are described at the top of that file.
 
 ## Malleable buffers
 

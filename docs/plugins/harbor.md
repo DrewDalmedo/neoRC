@@ -54,7 +54,7 @@ Files inside the config directory can be changed.
 
 Deletes run last and are permanent. If an operation still fails partway through, Harbor stops and reports what was done, what failed, and what never ran.
 
-After a save, Harbor updates open buffers, working directories, and [Anchor](anchor.md) slots to follow anything that moved.
+After a save, Harbor updates open buffers, working directories, and [Anchor](anchor.md) slots to follow anything that moved. The [Wiki](wiki.md) updates its links, and a renamed project keeps its notes.
 
 If you switch projects with unsaved Harbor edits, [Projects](projects.md) asks first. Anything but `y` keeps your edits and stays in the project.
 

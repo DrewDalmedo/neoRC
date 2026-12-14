@@ -1,0 +1,250 @@
+-- lua/neo/plugins/wiki/tests/nav.lua
+local H = require("neo.plugins.wiki.tests.helpers")
+local wiki = require("neo.plugins.wiki")
+local nav = require("neo.plugins.wiki.nav")
+local paths = require("neo.plugins.wiki.paths")
+
+local function cursor()
+    return vim.api.nvim_win_get_cursor(0)
+end
+
+local function set(lines)
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+end
+
+-- the cursor onto the first place text is, in line row
+local function onto(row, text)
+    local col = H.lines()[row]:find(text, 1, true)
+    vim.api.nvim_win_set_cursor(0, { row, col - 1 })
+end
+
+return function(t)
+    local fx = H.fixture()
+    H.reset()
+    local orig_cwd = vim.fn.getcwd()
+    H.cd(fx.tmp .. "/loose")
+
+    t.eq("setup defines :Wiki", vim.fn.exists(":Wiki"), 2)
+    t.ok("nothing is made before it's used", not H.exists(fx.wiki))
+
+    -- the index is made from the template on first use
+    vim.cmd("Wiki")
+    t.eq(":Wiki opens the index", H.current(), fx.wiki .. "/index.md")
+    t.eq("the index starts from the template", vim.list_slice(H.lines(), 1, 5),
+        vim.list_slice(wiki.INDEX_TEMPLATE, 1, 5))
+    t.eq("and ends with it", H.lines()[#H.lines()], wiki.INDEX_TEMPLATE[6])
+    t.eq("what is shown is what is on disk", vim.fn.readfile(fx.wiki .. "/index.md"), H.lines())
+    t.eq("the index isn't modified", vim.bo.modified, false)
+    t.eq("it is markdown", vim.bo.filetype, "markdown")
+    t.ok("a page has <CR>", vim.fn.maparg("<CR>", "n", false, true).buffer == 1)
+    t.ok("a page has <BS>", vim.fn.maparg("<BS>", "n", false, true).buffer == 1)
+    t.ok("a page has <C-Space>", vim.fn.maparg("<C-Space>", "n", false, true).buffer == 1)
+
+    H.write(fx.wiki .. "/index.md", { "# Mine" })
+    vim.cmd("enew | bwipeout! #")
+    vim.cmd("Wiki index")
+    t.eq("an index of your own is left as it is", H.lines(), { "# Mine" })
+
+    vim.cmd("Wiki dir")
+    t.ok(":Wiki dir says where", H.noted(vim.fn.fnamemodify(fx.wiki, ":~")))
+    H.clear_notes()
+    vim.cmd("Wiki nonsense")
+    t.ok("an unknown command is refused", H.noted("unknown command 'nonsense'"))
+    t.eq("completion: commands", wiki.complete("", "Wiki ", 5),
+        { "check", "dir", "export", "grep", "index", "pages", "project", "projects", "rename" })
+    t.eq("completion: by prefix", wiki.complete("pr", "Wiki pr", 7), { "project", "projects" })
+    t.eq("completion: nothing after a command that takes nothing", wiki.complete("", "Wiki pages ", 11), {})
+
+    -- markdown outside the wiki is left alone
+    vim.cmd("edit " .. vim.fn.fnameescape(fx.tmp .. "/loose/readme.md"))
+    t.eq("no <CR> outside the wiki", vim.fn.maparg("<CR>", "n"), "")
+    vim.cmd("edit " .. vim.fn.fnameescape(fx.wiki .. "/notes.txt"))
+    t.eq("no <CR> in a file that isn't markdown", vim.fn.maparg("<CR>", "n"), "")
+
+    -- how a target is read
+    local from = fx.wiki .. "/sub/page.md"
+    H.write(fx.wiki .. "/sub/there.md", { "x" })
+    H.write(fx.wiki .. "/sub/data.txt", { "x" })
+    H.write(fx.wiki .. "/sub/README", { "x" })
+    vim.fn.mkdir(fx.wiki .. "/sub/dir", "p")
+    t.eq("relative to the page", nav.resolve("there.md", from), fx.wiki .. "/sub/there.md")
+    t.eq("a page not made yet", nav.resolve("new.md", from), fx.wiki .. "/sub/new.md")
+    t.eq("no extension gets .md", nav.resolve("new", from), fx.wiki .. "/sub/new.md")
+    t.eq("unless that exact file exists", nav.resolve("README", from), fx.wiki .. "/sub/README")
+    t.eq("another extension is kept", nav.resolve("data.txt", from), fx.wiki .. "/sub/data.txt")
+    t.eq("up a directory", nav.resolve("../top.md", from), fx.wiki .. "/top.md")
+    t.eq("down a directory", nav.resolve("deep/er/x.md", from), fx.wiki .. "/sub/deep/er/x.md")
+    t.eq("from the wiki's root", nav.resolve("/top.md", from), fx.wiki .. "/top.md")
+    t.eq("a directory means its index", nav.resolve("dir", from), fx.wiki .. "/sub/dir/index.md")
+    t.eq("a dot in a directory's name", nav.resolve("../v1.2/new", from), fx.wiki .. "/v1.2/new.md")
+
+    -- following, making and going back
+    H.reset()
+    vim.cmd("Wiki")
+    set({ "# Mine", "", "See [first](first.md) and [deep](a/b/deep.md#part-two).", "", "word here" })
+    vim.cmd("silent write")
+    onto(3, "first")
+    H.feed("<CR>")
+    t.eq("<CR> follows the link", H.current(), fx.wiki .. "/first.md")
+    t.eq("a page that doesn't exist opens empty", H.lines(), { "" })
+    t.ok("and isn't made yet", not H.exists(fx.wiki .. "/first.md"))
+    t.ok("the new page has its keys", vim.fn.maparg("<BS>", "n", false, true).buffer == 1)
+    H.feed("<BS>")
+    t.eq("<BS> goes back", H.current(), fx.wiki .. "/index.md")
+    t.eq("to where <CR> was pressed", cursor(), { 3, H.lines()[3]:find("first", 1, true) - 1 })
+    H.clear_notes()
+    H.feed("<BS>")
+    t.ok("<BS> with nowhere to go says so", H.noted("no page to go back to"))
+
+    onto(3, "a/b/deep")
+    H.feed("<CR>")
+    t.eq("<CR> on the target follows it too", H.current(), fx.wiki .. "/a/b/deep.md")
+    t.ok("its directories aren't made yet", not H.exists(fx.wiki .. "/a"))
+    set({ "# Deep", "", "## Part One", "", "## Part Two", "text", "", "## Part Two", "again",
+        "[up](#part-one) [twice](#part-two-1) [index](/index.md) [gone](#nowhere)" })
+    vim.cmd("silent write")
+    t.ok("writing makes the directories", H.exists(fx.wiki .. "/a/b/deep.md"))
+
+    onto(10, "up")
+    H.feed("<CR>")
+    t.eq("an anchor alone moves within the page", cursor(), { 3, 0 })
+    H.feed("<BS>")
+    t.eq("and <BS> returns from it", cursor()[1], 10)
+    onto(10, "twice")
+    H.feed("<CR>")
+    t.eq("a repeated heading is numbered", cursor(), { 8, 0 })
+    H.feed("<BS>")
+    H.clear_notes()
+    onto(10, "gone")
+    H.feed("<CR>")
+    t.ok("a missing heading is reported", H.noted("no heading #nowhere"))
+    H.feed("<BS>")
+    onto(10, "index")
+    H.feed("<CR>")
+    t.eq("/ is the wiki's root", H.current(), fx.wiki .. "/index.md")
+    H.feed("<BS>")
+    t.eq("back from it", H.current(), fx.wiki .. "/a/b/deep.md")
+    H.feed("<BS>")
+    t.eq("and back again, a step at a time", H.current(), fx.wiki .. "/index.md")
+
+    onto(3, "a/b/deep")
+    H.feed("<CR>")
+    t.eq("a link's anchor lands on its heading", cursor(), { 5, 0 })
+    H.feed("<BS>")
+
+    -- a link to the page itself, with changes in it
+    set({ "[me](index.md)", "changed" })
+    onto(1, "me")
+    H.feed("<CR>")
+    t.eq("a link to the page it is on stays there, changes and all",
+        { H.current(), H.lines()[2], vim.bo.modified }, { fx.wiki .. "/index.md", "changed", true })
+    H.feed("<BS>")
+
+    -- a link with a scheme opens outside
+    local opened
+    local saved_open = vim.ui.open
+    vim.ui.open = function(url) opened = url end
+    set({ "[site](https://example.com/a%20b#c)" })
+    onto(1, "site")
+    H.feed("<CR>")
+    vim.ui.open = saved_open
+    t.eq("a url goes to vim.ui.open as written", opened, "https://example.com/a%20b#c")
+    t.eq("and the page stays", H.current(), fx.wiki .. "/index.md")
+
+    -- encoded targets and angle brackets
+    set({ "[a](my%20page%20%281%29.md) [b](<other page.md>)" })
+    onto(1, "a")
+    H.feed("<CR>")
+    t.eq("an encoded target is decoded", H.current(), fx.wiki .. "/my page (1).md")
+    H.feed("<BS>")
+    onto(1, "other")
+    H.feed("<CR>")
+    t.eq("an angle-bracket target", H.current(), fx.wiki .. "/other page.md")
+    H.feed("<BS>")
+
+    -- a word becomes a link
+    set({ "Read the design notes", "héllo wörld", "a  b" })
+    onto(1, "design")
+    H.feed("<CR>")
+    t.eq("<CR> on a word makes it a link", H.lines()[1], "Read the [design](design.md) notes")
+    t.eq("it stays on the page", H.current(), fx.wiki .. "/index.md")
+    H.feed("<CR>")
+    t.eq("and <CR> again follows it", H.current(), fx.wiki .. "/design.md")
+    H.feed("<BS>")
+    onto(2, "wörld")
+    H.feed("<CR>")
+    t.eq("a word after multibyte text", H.lines()[2], "héllo [wörld](wörld.md)")
+    H.clear_notes()
+    vim.api.nvim_win_set_cursor(0, { 3, 1 })
+    H.feed("<CR>")
+    t.eq("between words nothing changes", H.lines()[3], "a  b")
+    t.ok("and it says so", H.noted("no link or word"))
+
+    -- a selection becomes a link
+    set({ "the design notes here", "  whole line  ", "one", "two", "naïve café" })
+    onto(1, "design")
+    H.feed("vee<CR>")
+    t.eq("a selection becomes a link", H.lines()[1], "the [design notes](design%20notes.md) here")
+    t.eq("Visual mode is left", vim.fn.mode(), "n")
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    H.feed("V<CR>")
+    t.eq("a line selection links its text", H.lines()[2], "  [whole line](whole%20line.md)  ")
+    H.clear_notes()
+    vim.api.nvim_win_set_cursor(0, { 3, 0 })
+    H.feed("vj<CR>")
+    t.eq("a selection over two lines is refused", { H.lines()[3], H.lines()[4] }, { "one", "two" })
+    t.ok("with the reason", H.noted("on one line"))
+    vim.api.nvim_win_set_cursor(0, { 5, 0 })
+    H.feed("v$h<CR>")
+    t.eq("a selection ending in a multibyte character", H.lines()[5], "[naïve café](naïve%20café.md)")
+
+    -- stepping between links
+    set({ "[a](a.md) text [b](b.md)", "nothing", "[c](c.md)" })
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    H.feed("<Tab>")
+    t.eq("<Tab> to the next link on the line", cursor(), { 1, 16 })
+    H.feed("<Tab>")
+    t.eq("<Tab> to the next line with one", cursor(), { 3, 1 })
+    H.feed("<Tab>")
+    t.eq("<Tab> wraps to the top", cursor(), { 1, 1 })
+    H.feed("<S-Tab>")
+    t.eq("<S-Tab> wraps to the bottom", cursor(), { 3, 1 })
+    H.feed("<S-Tab>")
+    t.eq("<S-Tab> to the previous link", cursor(), { 1, 16 })
+    H.feed("<S-Tab>")
+    t.eq("<S-Tab> within the line", cursor(), { 1, 1 })
+    H.feed("<CR>")
+    t.eq("<CR> where <Tab> lands follows the link", H.current(), fx.wiki .. "/a.md")
+    H.feed("<BS>")
+    set({ "no links at all" })
+    H.clear_notes()
+    H.feed("<Tab>")
+    t.ok("<Tab> with no links says so", H.noted("no links on this page"))
+
+    -- checkboxes
+    set({ "- task", "text", "- [ ] a", "- [x] b", "  - c" })
+    vim.api.nvim_win_set_cursor(0, { 1, 3 })
+    H.feed("<C-Space>")
+    t.eq("<C-Space> adds a box", H.lines()[1], "- [ ] task")
+    t.eq("the cursor stays put", cursor(), { 1, 3 })
+    H.feed("<C-Space>")
+    t.eq("<C-Space> checks it", H.lines()[1], "- [x] task")
+    H.clear_notes()
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    H.feed("<C-Space>")
+    t.eq("<C-Space> off a list changes nothing", H.lines()[2], "text")
+    t.ok("and says so", H.noted("not a list item"))
+    -- (typing closes an undo step; the test's own edits have to ask)
+    vim.cmd("let &undolevels = &undolevels")
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    H.feed("VG<C-Space>")
+    t.eq("<C-Space> on a selection", H.lines(), { "- [x] task", "text", "- [x] a", "- [x] b", "  - [x] c" })
+    t.eq("Visual mode is left after it", vim.fn.mode(), "n")
+    vim.cmd("silent undo")
+    t.eq("a selection's toggle is one undo step",
+        H.lines(), { "- [x] task", "text", "- [ ] a", "- [x] b", "  - c" })
+
+    vim.cmd("silent! write")
+    H.reset()
+    H.cd(orig_cwd)
+end

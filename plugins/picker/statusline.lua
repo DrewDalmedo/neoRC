@@ -21,6 +21,13 @@
 -- The anchor plugin registers the slotter that knows the slots, as the
 -- projects plugin registers the namer.
 --
+-- A labeler can name a file its own way, whatever the working directory:
+-- the wiki plugin registers one, so a page shows as
+--
+--   Wiki: neo/index.md
+--
+-- wherever you opened it from. The slot still goes in front.
+--
 -- setup() puts M.file() where 'statusline' has %f (Neovim's default
 -- statusline when none is set) and keeps the rest of it as it was.
 local M = {}
@@ -35,6 +42,7 @@ local BUILTIN = "%<%f %h%w%m%r%=%-14.(%l,%c%V%) %P"
 
 local namer = nil
 local slotter = nil
+local labelers = {}
 -- Project names by working directory: the namer can walk the tracked
 -- directories, and the statusline is drawn on every cursor move. "" marks
 -- a directory that isn't a project.
@@ -58,6 +66,15 @@ end
 -- cheap.
 function M.set_slotter(fn)
     slotter = fn
+end
+
+-- fn(path) gets a buffer's file (absolute) and returns what to show for
+-- it in place of "project: path", or nil when it has nothing to say about
+-- that file. Like the slotter, it is asked on every redraw of every
+-- statusline, so it has to be cheap. Several can be set; the first with an
+-- answer wins.
+function M.add_labeler(fn)
+    labelers[#labelers + 1] = fn
 end
 
 -- Drop the remembered names, for when the namer's answers change (the
@@ -103,13 +120,19 @@ local function relative(path, dir)
 end
 
 -- "project: path/to/file.txt" for buffer buf (default: the current one)
--- shown in the current window, or nil when the buffer isn't a file inside
--- that window's project.
+-- shown in the current window (or what a labeler calls it), or nil when
+-- the buffer isn't a file inside that window's project.
 function M.label(buf)
     buf = buf or 0
     if vim.bo[buf].buftype ~= "" then return nil end
     local name = vim.api.nvim_buf_get_name(buf)
     if name == "" then return nil end
+    for _, labeler in ipairs(labelers) do
+        local ok, text = pcall(labeler, name)
+        if ok and type(text) == "string" and text ~= "" then
+            return text
+        end
+    end
     -- getcwd(0), not getcwd(): drawing another window's statusline, the
     -- latter gives the current window's directory
     local dir = vim.fn.getcwd(0)

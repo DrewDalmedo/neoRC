@@ -1,6 +1,6 @@
 -- lua/neo/plugins/harbor/sync.lua
 -- Keeps the rest of the editor right when files move: working directories,
--- open buffers, and anchor slots.
+-- open buffers, anchor slots, and the wiki.
 --
 -- Working directories move off a path before it's renamed or deleted
 -- (Windows can't do either to a directory in use), and follow it afterward.
@@ -230,6 +230,20 @@ function M.after(state, result)
         end
         for _, m in ipairs(moves) do
             follow(m.parked, m.real_to)
+        end
+    end
+
+    -- The wiki's links follow a page that moved, and a project's notes
+    -- follow the project.
+    local ok_wiki, wiki = pcall(require, "neo.plugins.wiki.rename")
+    if ok_wiki and #moves > 0 then
+        local pairs_moved = {}
+        for _, m in ipairs(moves) do
+            pairs_moved[#pairs_moved + 1] = { from = m.real_from, to = m.real_to }
+        end
+        local followed, err = pcall(wiki.moved, pairs_moved)
+        if not followed then
+            vim.notify("harbor: couldn't update the wiki: " .. tostring(err), vim.log.levels.WARN)
         end
     end
 

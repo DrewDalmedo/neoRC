@@ -19,6 +19,9 @@ return {
         },
         overwrite_defaults = false,
     },
+    wiki = {
+        dir = "Notes/wiki",
+    },
     lc = {
         cmd = "~/.local/bin/lc",
         open = "show",
@@ -61,6 +64,19 @@ An entry is a path, or a table with options:
 Paths without a prefix are relative to your home directory. Paths starting with `~/`, `/`, `\\server\`, or a drive letter are used as written. Entries that don't exist are skipped, so one list can serve every machine.
 
 Directories you track or untrack from the picker are saved per machine and applied on top of this set. See [Projects](plugins/projects.md).
+
+## `wiki`
+
+| Option | Default | Description |
+|---|---|---|
+| `dir` | `stdpath("data")/neo/wiki` | The [Wiki](plugins/wiki.md) directory, created on first use |
+| `export_dir` | `wiki-export` beside the wiki | Where [`:Wiki export`](plugins/wiki.md#exporting) puts web pages and PDFs |
+| `pdf_engine` | Typst if installed, otherwise a LaTeX engine | The program pandoc makes PDFs with |
+| `pdf_template` | The wiki's own | A [pandoc template](plugins/wiki.md#how-pdfs-look) for PDFs |
+
+A `dir`, `export_dir`, or `pdf_template` you set is read like a `projects.dirs` path, so `"Notes/wiki"` is `~/Notes/wiki`. Paths starting with `~` or `/`, and drive paths, are used as written.
+
+The default is outside the repository and anything you sync. See [where the wiki is stored](plugins/wiki.md#where-the-wiki-is-stored).
 
 ## `lc`
 
@@ -108,3 +124,4 @@ A few plugins take options through their `setup()` call in `init.lua`:
 | Harbor | `show_hidden` | `true` | Show dotfiles in listings |
 | Anchor | `file` | `stdpath("data")/neo/anchor.json` | Where anchor lists are stored |
 | Projects | `dirs` | See above | Replaces both the defaults and `overrides.lua` |
+| Wiki | `dir`, `export_dir`, `pdf_engine`, `pdf_template` | See above | Each replaces its `overrides.lua` value |

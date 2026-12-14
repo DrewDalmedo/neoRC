@@ -8,6 +8,7 @@ require(prefix .. "terminal")
 require(prefix .. "scope")
 require(prefix .. "projects")
 require(prefix .. "anchor")
+require(prefix .. "wiki")
 require(prefix .. "lc")
 require(prefix .. "keel")
 

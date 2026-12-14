@@ -35,6 +35,11 @@ The leader key is `Space`. Keys that only work inside a tool's own buffer are li
 | `<C-t>` | Open anchor slot 2 | [Anchor](plugins/anchor.md) |
 | `<C-s>` | Open anchor slot 3 | [Anchor](plugins/anchor.md) |
 | `<C-n>` | Open anchor slot 4 | [Anchor](plugins/anchor.md) |
+| `<C-'>` | Toggle the current project's notes. Also works in Insert, Visual, and Terminal mode | [Wiki](plugins/wiki.md) |
+| `<leader>wp` | Toggle the current project's notes | [Wiki](plugins/wiki.md) |
+| `<leader>ww` | Open the wiki index | [Wiki](plugins/wiki.md) |
+| `<leader>wf` | Find a wiki page | [Wiki](plugins/wiki.md) |
+| `<leader>wg` | Search the wiki | [Wiki](plugins/wiki.md) |
 | `<C-CR>` | Open the terminal | [Terminal and preview](plugins/terminal-and-preview.md) |
 | `<leader>p` | Run the filetype's preview | [Terminal and preview](plugins/terminal-and-preview.md) |
 | `<leader>k` | Open or close Claude. In Visual mode, add the selection to the prompt | [Claude](plugins/claude.md) |
@@ -81,6 +86,10 @@ These exist only when the [lc](plugins/lc.md) plugin is active.
 | `:Anchor remove` | Empty the current file's slot |
 | `:Anchor menu` | Edit the anchor list |
 | `:Anchor {N}` | Open the file in slot N |
+| `:Wiki` | Open the wiki index |
+| `:Wiki project [name]` | Toggle the current project's notes, or open the named project's |
+| `:Wiki export [html\|pdf] [all] [open]` | Export wiki pages as web pages or PDFs |
+| `:Wiki {command}` | The other wiki commands, listed on the [Wiki page](plugins/wiki.md#commands) |
 | `:ScopeFiles` | Find files |
 | `:ScopeGrep` | Live grep |
 | `:Lc {command}` | Run an lc command, listed on the [lc page](plugins/lc.md) |

@@ -281,6 +281,32 @@ end
 statusline.set_slotter(nil)
 eq("no slotter", statusline.file(), "proj: sub" .. SEP .. "file.txt")
 
+-- a labeler names a file its own way, in or out of the project; one with
+-- nothing to say, or an error, leaves the file to the next and then to the
+-- project's label
+local label_arg
+local answer = "Mine: 100%"
+statusline.add_labeler(function() error("boom") end)
+statusline.add_labeler(function(path)
+    label_arg = path
+    return answer
+end)
+eq("labeler", statusline.label(), "Mine: 100%")
+eq("labeler gets the file", label_arg, vim.api.nvim_buf_get_name(0))
+eq("labeler text escaped", statusline.file(), "Mine: 100%%")
+statusline.set_slotter(function() return "T" end)
+eq("slot in front of a labeler's text", statusline.file(), "[T] Mine: 100%%")
+statusline.set_slotter(nil)
+util.open_file(tree .. "/outside/far.txt")
+eq("labeler outside the project", statusline.file(), "Mine: 100%%")
+vim.cmd("enew")
+eq("no labeler without a file", statusline.file(), "%f")
+vim.cmd("edit " .. vim.fn.fnameescape(tree .. "/proj/sub/file.txt"))
+for _, bad in ipairs({ "nil", "empty", "number" }) do
+    answer = ({ empty = "", number = 3 })[bad]
+    eq("labeler " .. bad, statusline.file(), "proj: sub" .. SEP .. "file.txt")
+end
+
 -- the home directory and the root aren't projects
 local home = vim.uv.os_homedir()
 eq("home is no project", statusline.project(home), nil)

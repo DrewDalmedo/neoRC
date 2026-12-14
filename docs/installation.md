@@ -72,12 +72,15 @@ Put anything specific to one machine in `lua/neo/overrides.lua`. Git ignores thi
 
 ## Saved data
 
-Anchor lists and tracked projects are stored in Neovim's data directory, separately from the repository:
+Anchor lists, tracked projects, and the wiki are stored in Neovim's data directory, separately from the repository:
 
 | Data | File |
 |---|---|
 | Anchor lists | `stdpath("data")/neo/anchor.json` |
 | Tracked projects | `stdpath("data")/neo/projects.json` |
+| [Wiki](plugins/wiki.md) pages | `stdpath("data")/neo/wiki/` |
+
+The first two can be rebuilt. The wiki holds your notes, so [back it up](plugins/wiki.md#where-the-wiki-is-stored).
 
 ## Troubleshooting
 

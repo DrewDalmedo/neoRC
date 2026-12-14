@@ -179,6 +179,15 @@ eq("name with a trailing slash", projects.name(tmp .. "/Alpha/beta/"), "beta")
 eq("untracked dir has no name", projects.name(tmp .. "/Embedded"), nil)
 eq("file entry is no project dir", projects.name(tmp .. "/notes.md"), nil)
 eq("missing dir has no name", projects.name(tmp .. "/Missing"), nil)
+
+-- scan_tag(): the tag of a tracked directory whose subdirectories are
+-- projects (the wiki files a project's notes under it)
+eq("scan_tag of a scan", projects.scan_tag(tmp .. "/Alpha"), "Alpha")
+eq("scan_tag with a trailing slash", projects.scan_tag(tmp .. "/Alpha/"), "Alpha")
+eq("a project is no scan", projects.scan_tag(tmp .. "/Alpha/beta"), nil)
+eq("a single project is no scan", projects.scan_tag(tmp .. "/Embedded/blinky"), nil)
+eq("an untracked dir has no scan tag", projects.scan_tag(tmp .. "/Embedded"), nil)
+eq("a missing dir has no scan tag", projects.scan_tag(tmp .. "/Missing"), nil)
 if link_ok then
     -- linked into a scanned dir: the link's name, whichever path is asked
     eq("name through a symlink", projects.name(tmp .. "/linktarget"), "ulink")

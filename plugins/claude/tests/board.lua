@@ -13,6 +13,8 @@ return function(t)
         local dir = t.dir() .. "/proj"
         vim.fn.mkdir(dir, "p")
         git(dir, "init", "-q", "-b", "main")
+        git(dir, "config", "user.name", "t")
+        git(dir, "config", "user.email", "t@t")
         vim.fn.writefile({ "one", "two" }, dir .. "/a.lua")
         git(dir, "add", ".")
         git(dir, "commit", "-q", "-m", "one")

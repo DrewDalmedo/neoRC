@@ -22,6 +22,9 @@
 --   :Claude agents     every agent, with its state; pick one to open it
 --   :Claude board      the dispatch board: a line per agent, edited to
 --                      start, steer and stop them
+--   :Claude take       an agent's work against your branch, hunk by hunk
+--   :Claude finish     merge, cherry-pick, keep or discard an agent's work
+--   :Claude rewind     put an agent's files back to an earlier turn
 --   :Claude queue      every waiting tool call, across agents
 --   :Claude changes    the last turn's changed hunks, in quickfix
 --   :[range]Claude review [ref|file]   ask for findings as diagnostics
@@ -123,7 +126,11 @@ local function start(session)
                     if count > 0 then
                         session:notice(("%d change%s in quickfix (:Claude changes)"):format(count, count == 1 and "" or "s"))
                     end
-                elseif #session.changes > 0 then
+                else
+                    -- An agent in a worktree commits its turn there.
+                    if session.agent.worktree then require("neo.plugins.claude.take").turn_ended(session.agent) end
+                end
+                if not session.agent.main and #session.changes > 0 then
                     local count = #results.change_items(session.changes)
                     session:notice(("%d change%s (:Claude changes from here lists them)"):format(count, count == 1 and "" or "s"))
                 end
@@ -569,6 +576,16 @@ local COMMANDS = {
     deny = function() M.answer("deny") end,
     agents = function() M.agents() end,
     board = function() require("neo.plugins.claude.board").open() end,
+    take = function() require("neo.plugins.claude.take").open(M.current_session().agent) end,
+    finish = function() require("neo.plugins.claude.take").finish(M.current_session().agent) end,
+    rewind = function()
+        local agent = M.current_session().agent
+        if not agent.worktree then
+            notify("that agent works in your own directory: there are no checkpoints to rewind to")
+            return
+        end
+        require("neo.plugins.claude.take").pick_rewind(agent)
+    end,
     queue = function() require("neo.plugins.claude.queue").open() end,
     changes = function()
         local session = M.current_session()

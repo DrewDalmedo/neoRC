@@ -159,3 +159,28 @@ Not checked:
 - More than two real agents at once, and what your machine and your rate limits do with four.
 - A repository with submodules, or one where `git worktree add` needs setup afterwards (dependencies to install, build directories).
 - Windows: long worktree paths, and `git worktree` there.
+
+## Phase 7: taking the work
+
+Built: checkpoints, `:Claude rewind`, the take view, `:Claude finish`.
+
+Try:
+
+1. Start a board agent on a task that changes two or three files, and let it finish. In its worktree (`gw`), Keel's log should show one commit named `claude: <your prompt>`.
+2. On the board press `gt`. The agent's work shows as files and hunks. Press `a` on one hunk: your own copy of the file changes, unstaged. Press `d` on another, then `A`: the rest arrive, the skipped one doesn't.
+3. Give the agent a second prompt that changes more. From its transcript run `:Claude rewind`, pick the first checkpoint, and say `y`. The worktree's files go back; the transcript gets a note.
+4. `gf` and each of the four choices, on four throwaway agents. After Merge, Keel should show one staged change. After Cherry-pick, your log has the agent's commits.
+5. Make an uncommitted change of your own to a file the agent also changed, then try Merge. It should refuse, and the agent, worktree and branch should all still be there.
+
+Decide:
+
+- Whether taken hunks should be staged. They aren't now.
+- Whether checkpoints should skip commit hooks (`--no-verify`). They do now, so a slow or failing hook can't block a turn.
+- Whether rewind should also offer to rewind the conversation. It doesn't: the fork from an earlier prompt is the way to do that.
+
+Differs from the plan:
+
+- Agents in your own directory get no checkpoints and no rewind, since the commits would land on your branch. The plan didn't say either way.
+- "Merge" is a squash merge left staged, not a merge commit.
+
+Not checked: a merge with real conflicts in the take view, beyond the refusal; Windows and macOS.

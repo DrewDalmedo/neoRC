@@ -84,6 +84,9 @@ In the prompt:
 | `:Claude allow`, `always`, `deny` | Answer the waiting tool call from anywhere |
 | `:Claude agents` | List every [agent](#agents) with its state. `<leader>ka` does this |
 | `:Claude board` | Open the [dispatch board](#the-dispatch-board). `<leader>kb` does this |
+| `:Claude take` | Open the agent's work [against your branch](#taking-an-agents-work), hunk by hunk. The agent is the one whose transcript you're in |
+| `:Claude finish` | Merge, cherry-pick, keep or discard that agent's work, and remove its worktree |
+| `:Claude rewind` | Put that agent's files back to an [earlier turn](#checkpoints-and-rewind) |
 | `:Claude queue` | Open the [permission queue](#the-permission-queue). `<leader>kq` does this |
 | `:Claude changes` | Open the last turn's changed hunks in quickfix |
 | `:Claude review [ref\|file]` | Ask for a [review](#reviews) as findings. With a range, of those lines |
@@ -220,6 +223,8 @@ A new line is the task itself. The agent is named after the task's first words, 
 |---|---|
 | `<CR>` | Open the agent's transcript and prompt |
 | `gw` | Open the agent's worktree in [Keel](keel.md), in a new tab page |
+| `gt` | Open the agent's work [against your branch](#taking-an-agents-work) |
+| `gf` | Finish the agent: merge, cherry-pick, keep or discard |
 | `gR` | Redraw, dropping unsaved edits |
 | `g?` | List these keys |
 
@@ -238,9 +243,56 @@ Each board agent works in its own Git worktree, on its own branch, so agents nev
 
 Worktrees live beside the repository, not inside it, so file search and grep don't find every agent's copy. The working directory has to be in a Git repository to start a board agent.
 
-Nothing removes a worktree for you yet. `git worktree remove` and `git branch -d` do it by hand.
+Deleting an agent's line from the board leaves its worktree and branch. [Finishing the agent](#finishing-an-agent) removes them.
 
 An agent in a worktree asks the [editor tools](#editor-tools) about its own copy of a file, which Neovim hasn't opened. For diagnostics and the language server, your copy of the same file answers while the two are identical. Once they differ, the tool says so and doesn't answer.
+
+## Taking an agent's work
+
+`gt` on the board, or `:Claude take` from an agent's transcript, opens `claude-take://<name>` in a new tab page: everything the agent's branch has that yours doesn't, as files and hunks. Work the agent hasn't committed is committed first, so nothing is missed.
+
+```text
+lua/parser.lua
+  @@ -41,7 +41,9 @@ local function list()
+  ...
+  @@ -88,6 +90,6 @@  [taken]
+docs/parser.md
+  @@ -12,3 +12,4 @@  [skipped]
+```
+
+| Key | Action |
+|---|---|
+| `a` | Take the hunk under the cursor into your working tree. On a file's line, all of that file's hunks. Works on a Visual selection |
+| `A` | Take every hunk that's left |
+| `d` | Skip the hunk. It folds away and `A` passes over it |
+| `u` | Stop skipping the hunk |
+| `<CR>` | Open the agent's copy of the file, in a new tab page |
+| `gf` | Finish the agent |
+| `gR` | Read the agent's branch again |
+| `q` | Close |
+
+A taken hunk is applied to your files and nothing more: it isn't staged or committed, so [Keel](keel.md) shows it as an ordinary change. A hunk that no longer applies to your copy is reported and left alone. Taken and skipped marks last as long as the buffer does.
+
+### Checkpoints and rewind
+
+When a worktree agent's turn ends, what it changed is committed on its branch as `claude: <the prompt's first line>`. Commit hooks are skipped for these. So an agent's work is a list of commits, one per turn that changed something, and `gw` shows them in Keel's log.
+
+`:Claude rewind`, from the agent's transcript, lists those checkpoints and puts the worktree's files back to the one you pick, after asking. Later checkpoints and uncommitted changes in the worktree are dropped. The conversation isn't rewound: Claude still remembers the later turns, so say what you undid. To go back in the conversation as well, [send an earlier prompt again](#sending-an-earlier-prompt-again).
+
+Agents in your own directory get no checkpoints, since those would be commits on your branch.
+
+### Finishing an agent
+
+`gf` on the board or in the take view, or `:Claude finish`, asks how:
+
+| Choice | What happens |
+|---|---|
+| Merge | `git merge --squash`: all of its work lands in your branch as one staged change, for you to look at and commit |
+| Cherry-pick | Its commits go onto your branch one by one |
+| Keep | Only the worktree is removed. The branch `claude/<name>` stays |
+| Discard | The worktree and the branch are removed |
+
+Every choice stops the agent and takes it off the board. Merge and cherry-pick remove the worktree and the branch once the work is in. If Git refuses or stops, because of a conflict or because your own uncommitted changes are in the way, nothing of the agent's is removed and Git's message is shown. A conflict is left in your working tree as Git left it, for you to resolve or to back out of (`git reset --merge`, or `git cherry-pick --abort`); then finish the agent again.
 
 ## The permission queue
 

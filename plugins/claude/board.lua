@@ -361,6 +361,14 @@ local function keys()
     return {
         { "<CR>", open_transcript, desc = "Open the agent's transcript" },
         { "gw", open_worktree, desc = "Open the agent's worktree in Keel, in a new tab page" },
+        { "gt", function()
+            local agent = agent_at_cursor()
+            if agent then require("neo.plugins.claude.take").open(claude().adopt(agent)) end
+        end, desc = "Take the agent's work: its hunks against your branch" },
+        { "gf", function()
+            local agent = agent_at_cursor()
+            if agent then require("neo.plugins.claude.take").finish(claude().adopt(agent)) end
+        end, desc = "Finish the agent: merge, cherry-pick, keep, or discard" },
         { "gR", function() draw(true) end, desc = "Redraw, dropping unsaved edits" },
         { "g?", function(v) v:help() end, desc = "Show these keys" },
     }

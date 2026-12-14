@@ -83,8 +83,9 @@ function t.child(fn)
     function c.mode()
         return c.lua("return vim.fn.mode(1)")
     end
-    function c.wait(code)
-        local done = c.lua(("return vim.wait(15000, function() %s end, 10)"):format(code))
+    function c.wait(code, ...)
+        local done = c.lua(("local check = function(...) %s end local args = { ... } "
+            .. "return vim.wait(15000, function() return check(unpack(args)) end, 10)"):format(code), ...)
         if not done then error("timed out waiting for: " .. code, 2) end
         c.settle()
     end

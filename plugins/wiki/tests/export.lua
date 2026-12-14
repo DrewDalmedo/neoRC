@@ -108,7 +108,42 @@ return function(t)
     export.pandoc_version = function() return { 2, 18, 0 } end
     t.eq("an older pandoc's name for it", export.args("html", "o", "T")[7], "--self-contained")
     t.eq("for a PDF", export.args("pdf", "/out/a.pdf", "A", "typst"),
-        { "pandoc", "--from=gfm", "--output=/out/a.pdf", "--pdf-engine=typst" })
+        { "pandoc", "--from=gfm+raw_attribute", "--output=/out/a.pdf", "--pdf-engine=typst",
+            "--variable=colorlinks:true" })
+    t.eq("for the PDF of every page", export.args("pdf", "/out/wiki.pdf", nil, "xelatex", nil, true),
+        { "pandoc", "--from=gfm+raw_attribute+attributes", "--output=/out/wiki.pdf", "--pdf-engine=xelatex",
+            "--variable=colorlinks:true", "--toc", "--toc-depth=2" })
+
+    -- every page as one document
+    t.eq("the index comes first", export.ordered({ "a.md", "index.md", "projects/x/y/index.md", "z.md" }),
+        { "index.md", "a.md", "projects/x/y/index.md", "z.md" })
+    local book = {
+        ["index.md"] = { "# Front", "", "[n](notes.md) [p](notes.md#part-one) [a](projects/Code/alpha/) [gone](gone.md)",
+            "[me](#front) [web](https://x.y) ![pic](pic.png)" },
+        ["notes.md"] = { "", "# Notes #", "## Part one", "```", "# not a heading", "[i](index.md)", "```",
+            "## Part one", "[up](/index.md) [second](#part-one-1) [none](#nothing)" },
+        ["projects/Code/alpha/index.md"] = { "no heading here", "[n](../../../notes.md#notes) ![p](img/a%20b.png)" },
+    }
+    local combined = export.combine({ "index.md", "notes.md", "projects/Code/alpha/index.md" },
+        function(rel) return book[rel] end,
+        { is_dir = function(p) return p == "projects/Code/alpha" end, is_file = function() return false end })
+    local text = table.concat(combined, "\n")
+    local function has(piece) return text:find(piece, 1, true) ~= nil end
+    t.eq("it starts by making links look like links", combined[2]:match("^#show link") ~= nil, true)
+    t.ok("a page's first heading carries the page's id", has("# Front {#wiki-1}") and has("# Notes {#wiki-2}"))
+    t.ok("a page without one gets one from its name", has("# index {#wiki-3}\n\nno heading here"))
+    t.ok("other headings get ids of their own", has("## Part one {#wiki-2-2}") and has("## Part one {#wiki-2-3}"))
+    t.ok("fenced code is left alone", has("```\n# not a heading\n[i](index.md)\n```"))
+    t.ok("links to pages, headings and directories lead into the document",
+        has("[n](#wiki-2) [p](#wiki-2-2) [a](#wiki-3) [gone](gone.md)"))
+    t.ok("a link within a page, a URL, and a picture",
+        has("[me](#wiki-1) [web](https://x.y) ![pic](pic.png)"))
+    t.ok("a rooted link, a repeated heading, and a heading that isn't there",
+        has("[up](#wiki-1) [second](#wiki-2-3) [none](#wiki-2)"))
+    t.ok("a link to a page's own first heading, and a picture counted from the top",
+        has("[n](#wiki-2) ![p](projects/Code/alpha/img/a%20b.png)"))
+    local breaks = select(2, text:gsub("#pagebreak%(%)", ""))
+    t.eq("each page after the first starts a new page", breaks, 2)
 
     -- what stops an export before pandoc is run
     H.write(w .. "/index.md", { "# Front", "[n](notes.md) [a](projects/Code/alpha/)" })
@@ -195,6 +230,29 @@ return function(t)
             result = wait("pdf")
             t.eq("a PDF by Typst", result and { result.done, result.failed }, { { "notes.md" }, {} })
             t.eq("is a PDF", (raw(out .. "/notes.pdf") or ""):sub(1, 5), "%PDF-")
+
+            opened = nil
+            vim.ui.open = function(path) opened = path end
+            H.clear_notes()
+            result = wait("pdf all open")
+            vim.ui.open = saved_open
+            t.eq("every page as a PDF is one document", result and { result.file, #result.done, result.failed },
+                { out .. "/wiki.pdf", 3, {} })
+            t.eq("which is a PDF", (raw(out .. "/wiki.pdf") or ""):sub(1, 5), "%PDF-")
+            t.ok("no PDF is made for each page", not H.exists(out .. "/index.pdf") and not H.exists(out .. "/projects"
+                .. "/Code/alpha/index.pdf"))
+            t.eq("open opens it", opened, out .. "/wiki.pdf")
+            t.ok("it says where it is", H.noted("exported 3 pages to ") and H.noted("wiki.pdf"))
+            if vim.fn.executable("pdftotext") == 1 then
+                local words = vim.fn.system({ "pdftotext", out .. "/wiki.pdf", "-" })
+                local pages = select(2, words:gsub("\f", ""))
+                t.ok("every page's text is in it", words:find("Front", 1, true) and words:find("one", 1, true)
+                    and words:find("alpha", 1, true))
+                t.ok("with a table of contents", words:find("Contents", 1, true))
+                t.eq("and each page on a page of its own", pages, 3)
+            else
+                io.stdout:write("skip reading the PDF back: pdftotext isn't on PATH\n")
+            end
         else
             io.stdout:write("skip the PDF export: typst isn't on PATH, or pandoc is before 3.1.2\n")
         end

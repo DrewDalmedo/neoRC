@@ -3,7 +3,8 @@
 --
 -- :Wiki export [html|pdf] [all] [open]    (the words in any order)
 --   html   a web page (the default)        pdf    a PDF
---   all    every page of the wiki, not only the current one
+--   all    every page of the wiki, not only the current one: as web
+--          pages, one for each; as a PDF, one document of them all
 --   open   open the result when it is done (the index, with all)
 --
 -- The results go to the export directory (the export_dir option; beside
@@ -20,6 +21,14 @@
 -- links the rest of the wiki uses (link.lua); fenced code is left as it
 -- is. Other links are untouched. A web page carries its pictures inside
 -- it, so it stands alone.
+--
+-- The PDF of all pages is one document, wiki.pdf: the index first, then
+-- the others in the order :Wiki pages lists them, each starting a page of
+-- its own, with a table of contents before them. Links between pages
+-- become links within the document (see M.combine).
+--
+-- Links in a PDF are coloured and underlined; Typst would draw them as
+-- plain text otherwise.
 --
 -- A PDF needs an engine besides pandoc. The pdf_engine option names one;
 -- without it Typst is used when it is installed (pandoc 3.1.2 or later
@@ -188,6 +197,147 @@ function M.rewrite(lines, rel, ext, opts)
     return out
 end
 
+-- lines with, for each, the heading it is (its text and level) or false:
+-- fenced code holds no headings. Also returns which lines are in fences.
+local function headings_of(lines)
+    local heads, fenced, fence = {}, {}, nil
+    for row, line in ipairs(lines) do
+        local mark = line:match("^%s?%s?%s?(```+)") or line:match("^%s?%s?%s?(~~~+)")
+        heads[row] = false
+        if fence then
+            fenced[row] = true
+            if mark and mark:sub(1, 1) == fence:sub(1, 1) and #mark >= #fence then
+                fence = nil
+            end
+        elseif mark then
+            fence = mark
+            fenced[row] = true
+        else
+            local text = link.heading(line)
+            if text and text ~= "" then
+                heads[row] = { text = text, level = #line:match("#+") }
+            end
+        end
+    end
+    return heads, fenced
+end
+
+-- What starts a new page in a PDF, for Typst and for LaTeX; each engine
+-- sees only its own.
+local PAGEBREAK = { "```{=typst}", "#pagebreak()", "```", "", "```{=latex}", "\\newpage", "```", "" }
+-- Links that look like links, for Typst (LaTeX gets colorlinks).
+M.LINK_STYLE = { "```{=typst}", '#show link: it => underline(text(fill: rgb("#1a5fb4"), it))', "```", "" }
+
+--- Every page in one document, for the PDF of the whole wiki. pages is
+--- the list of pages (relative to the wiki) in the order they come, and
+--- read(rel) gives a page's lines. Each page starts with a heading that
+--- names it (its own first line when that is one, else one made from its
+--- title) and every heading is given an id, so that
+---   a link to a page leads to where it starts in the document
+---   a link to a heading, there or on its own page, leads to the heading
+---   a picture's path is counted from the wiki's top, where pandoc runs
+--- Links to pages that aren't in the document, and out of the wiki, stay
+--- as they are. opts is M.rewrite's.
+function M.combine(pages, read, opts)
+    opts = opts or {}
+    local function stat_is(kind)
+        return function(path)
+            local stat = uv.fs_stat(vim.fs.joinpath(paths.dir, path))
+            return stat ~= nil and stat.type == kind
+        end
+    end
+    local is_dir = opts.is_dir or stat_is("directory")
+    local is_file = opts.is_file or stat_is("file")
+
+    -- first, where everything is: each page's id, and its headings' ids
+    local docs, by_key = {}, {}
+    for i, rel in ipairs(pages) do
+        local lines = read(rel) or {}
+        local heads, fenced = headings_of(lines)
+        local doc = { rel = rel, lines = lines, heads = heads, fenced = fenced, id = "wiki-" .. i, anchors = {}, ids = {} }
+        local first
+        for row, line in ipairs(lines) do
+            if vim.trim(line) ~= "" then
+                first = row
+                break
+            end
+        end
+        doc.titled = first ~= nil and heads[first] ~= false
+        local seen, count = {}, 0
+        for row = 1, #lines do
+            local head = heads[row]
+            if head then
+                count = count + 1
+                local id = (doc.titled and row == first) and doc.id or (doc.id .. "-" .. count)
+                local name = link.anchor(head.text)
+                local n = seen[name] or 0
+                seen[name] = n + 1
+                doc.anchors[n == 0 and name or (name .. "-" .. n)] = id
+                doc.ids[row] = id
+            end
+        end
+        docs[i] = doc
+        by_key[paths.key(rel)] = doc
+    end
+
+    local function inner(doc, target)
+        local anchor = target:match("#(.*)$")
+        if anchor then
+            local parsed = link.parse("#" .. anchor)
+            anchor = parsed.anchor and vim.fn.tolower(parsed.anchor)
+        end
+        return "#" .. (anchor and doc.anchors[anchor] or doc.id)
+    end
+
+    local out = vim.list_extend({}, M.LINK_STYLE)
+    for i, doc in ipairs(docs) do
+        if i > 1 then
+            vim.list_extend(out, PAGEBREAK)
+        end
+        if not doc.titled then
+            vim.list_extend(out, { ("# %s {#%s}"):format(M.title(doc.lines, doc.rel), doc.id), "" })
+        end
+        local dir = rename.dirname(doc.rel)
+        for row, line in ipairs(doc.lines) do
+            local head = doc.heads[row]
+            if head then
+                line = ("%s %s {#%s}"):format(("#"):rep(head.level), head.text, doc.ids[row])
+            elseif not doc.fenced[row] then
+                local links = link.all(line)
+                for j = #links, 1, -1 do
+                    local l = links[j]
+                    local parsed = link.parse(l.target)
+                    local new
+                    if not parsed.url and parsed.path then
+                        local path = parsed.path
+                        if path == "" then
+                            new = l.target:find("#", 1, true) and inner(doc, l.target) or nil
+                        else
+                            local page = page_for(path, doc.rel, is_dir, is_file)
+                            local to = page and by_key[paths.key(page)]
+                            if to then
+                                new = inner(to, l.target)
+                            elseif not page and not path:match("^~") and not path:match("^%a:[/\\]") then
+                                -- a picture, or another file: from the wiki's top
+                                local meant = rename.join(dir, path)
+                                if meant and meant ~= "" then
+                                    new = link.encode(meant) .. (l.target:match("#.*$") or "")
+                                end
+                            end
+                        end
+                    end
+                    if new then
+                        line = line:sub(1, l.target_first - 1) .. new .. line:sub(l.target_last + 1)
+                    end
+                end
+            end
+            out[#out + 1] = line
+        end
+        out[#out + 1] = ""
+    end
+    return out
+end
+
 --- A page's title: its first heading, or its file's name.
 function M.title(lines, rel)
     for _, line in ipairs(lines) do
@@ -200,10 +350,17 @@ function M.title(lines, rel)
 end
 
 --- pandoc's arguments for one page, read from its standard input.
-function M.args(format, out, title, engine, extra)
+--- combined is for the one document of every page.
+function M.args(format, out, title, engine, extra, combined)
     local args = { "pandoc", "--from=gfm", "--output=" .. out }
     if format == "pdf" then
-        args[#args + 1] = "--pdf-engine=" .. engine
+        -- raw_attribute for the blocks only one engine reads; attributes
+        -- for the ids M.combine gives headings
+        args[2] = combined and "--from=gfm+raw_attribute+attributes" or "--from=gfm+raw_attribute"
+        vim.list_extend(args, { "--pdf-engine=" .. engine, "--variable=colorlinks:true" })
+        if combined then
+            vim.list_extend(args, { "--toc", "--toc-depth=2" })
+        end
     else
         vim.list_extend(args, { "--to=html5", "--standalone", "--metadata=pagetitle:" .. title })
         -- (--self-contained was the name before pandoc 2.19)
@@ -259,26 +416,17 @@ local function wants_font(format, engine, err, extra)
     return format == "pdf" and engine == "typst" and not extra and err:find("font fallback list", 1, true)
 end
 
--- Runs pandoc for the page rel; done(ok, err) when it has finished.
-local function run(rel, format, engine, dir, done, extra)
-    local lines = read(rel)
-    if not lines then
-        return done(false, "couldn't read it")
-    end
-    local out = vim.fs.joinpath(dir, M.target(rel, M.EXTENSIONS[format]))
-    local made, err = pcall(vim.fn.mkdir, vim.fs.dirname(out), "p")
+-- Runs pandoc on text (lines), writing out; done(ok, err) when it has
+-- finished. job is { format, out, title, engine, cwd, combined }.
+local function pandoc(text, job, done, extra)
+    local made, err = pcall(vim.fn.mkdir, vim.fs.dirname(job.out), "p")
     if not made then
         return done(false, tostring(err))
     end
-    local text = M.rewrite(lines, rel, M.EXTENSIONS[format])
-    -- pictures and the like are found from where the page is
-    local cwd = vim.fs.joinpath(paths.dir, rename.dirname(rel))
-    if not uv.fs_stat(cwd) then
-        cwd = uv.fs_stat(paths.dir) and paths.dir or nil
-    end
     local stderr = {}
-    local started, job = pcall(vim.fn.jobstart, M.args(format, out, M.title(lines, rel), engine, extra), {
-        cwd = cwd,
+    local args = M.args(job.format, job.out, job.title, job.engine, extra, job.combined)
+    local started, id = pcall(vim.fn.jobstart, args, {
+        cwd = job.cwd,
         stderr_buffered = true,
         on_stderr = function(_, data) stderr = data or {} end,
         on_exit = function(_, code)
@@ -287,19 +435,59 @@ local function run(rel, format, engine, dir, done, extra)
                     return done(true)
                 end
                 local said = vim.trim(table.concat(stderr, "\n"))
-                if wants_font(format, engine, said, extra) then
-                    return run(rel, format, engine, dir, done, { "--variable=mainfont:Libertinus Serif" })
+                if wants_font(job.format, job.engine, said, extra) then
+                    return pandoc(text, job, done, { "--variable=mainfont:Libertinus Serif" })
                 end
                 done(false, said ~= "" and said or ("pandoc stopped with " .. code))
             end)
         end,
     })
-    if not started or job <= 0 then
+    if not started or id <= 0 then
         return done(false, "couldn't start pandoc")
     end
-    vim.fn.chansend(job, text)
-    vim.fn.chanclose(job, "stdin")
+    vim.fn.chansend(id, text)
+    vim.fn.chanclose(id, "stdin")
 end
+
+-- Exports the page rel; done(ok, err) when it has finished.
+local function run(rel, format, engine, dir, done)
+    local lines = read(rel)
+    if not lines then
+        return done(false, "couldn't read it")
+    end
+    local text = M.rewrite(lines, rel, M.EXTENSIONS[format])
+    if format == "pdf" then
+        text = vim.list_extend(vim.list_extend({}, M.LINK_STYLE), text)
+    end
+    -- pictures and the like are found from where the page is
+    local cwd = vim.fs.joinpath(paths.dir, rename.dirname(rel))
+    if not uv.fs_stat(cwd) then
+        cwd = uv.fs_stat(paths.dir) and paths.dir or nil
+    end
+    pandoc(text, {
+        format = format,
+        out = vim.fs.joinpath(dir, M.target(rel, M.EXTENSIONS[format])),
+        title = M.title(lines, rel),
+        engine = engine,
+        cwd = cwd,
+    }, done)
+end
+
+--- The pages in the order the one document has them: the index, then the
+--- rest as :Wiki pages lists them.
+function M.ordered(pages)
+    local out, rest = {}, {}
+    for _, rel in ipairs(pages) do
+        if paths.key(rel) == paths.key(paths.INDEX) then
+            out[#out + 1] = rel
+        else
+            rest[#rest + 1] = rel
+        end
+    end
+    return vim.list_extend(out, rest)
+end
+
+M.COMBINED = "wiki.pdf"
 
 local function inside(path, dir)
     local a, b = paths.key(paths.real(path)), paths.key(paths.real(dir))
@@ -357,6 +545,10 @@ function M.export(opts)
         local first = opts.all and (vim.tbl_contains(result.done, paths.INDEX) and paths.INDEX or result.done[1])
             or result.done[1]
         local first_out = first and vim.fs.joinpath(dir, M.target(first, M.EXTENSIONS[format]))
+        if result.file then
+            first_out = #result.done > 0 and result.file or nil
+            shown = vim.fn.fnamemodify(result.file, ":~")
+        end
         if #result.failed > 0 then
             local failure = result.failed[1]
             notify(("couldn't export %s%s:\n%s"):format(failure[1],
@@ -400,6 +592,26 @@ function M.export(opts)
     end
     if opts.all then
         notify(("exporting %d page%s..."):format(#pages, #pages == 1 and "" or "s"))
+    end
+    if opts.all and format == "pdf" then
+        -- one document of them all
+        pages = M.ordered(pages)
+        result.file = vim.fs.joinpath(dir, M.COMBINED)
+        pandoc(M.combine(pages, read), {
+            format = format,
+            out = result.file,
+            engine = engine,
+            cwd = paths.dir,
+            combined = true,
+        }, function(ok, err)
+            if ok then
+                result.done = pages
+            else
+                result.failed = { { M.COMBINED, err } }
+            end
+            finish()
+        end)
+        return true
     end
     pump()
     return true

@@ -265,6 +265,8 @@ Each phase ends with passing tests on all three platforms and is usable on its o
 - **Links** are rewritten in the text handed to pandoc, by the same reading of links the rest of the plugin uses: `other.md#part` becomes `other.html#part` (or `.pdf`), a `/`-rooted link becomes relative, a link to a directory leads to its index. Fenced code, URLs and links to other files are untouched.
 - **Where it goes.** `export_dir` in `overrides.lua`; by default `wiki-export` beside the wiki, so `stdpath("data")/neo/wiki-export`. It mirrors the wiki's layout. A directory inside the wiki is refused, since `:Wiki grep` would search the results.
 - **Nothing is deleted.** A page renamed since the last export leaves its old file in the export directory.
+- **All pages as a PDF are one document**, `wiki.pdf`. Drew expected this when he tried the first version, which made a PDF per page. The index comes first, then the other pages in the order `:Wiki pages` lists them, each on a new page, after a table of contents two levels deep. To make it, every heading is given an id (`wiki-3`, `wiki-3-2`) through pandoc's `attributes` extension, and links to pages and headings are rewritten to those ids. A page that doesn't start with a heading gets one from its file name. Paths of pictures are rewritten to count from the wiki's top, where pandoc runs.
+- **Links in PDFs are styled.** Typst draws links as plain text, which is why the first version's index looked as if it had no links: they were there, pointing at the other pages' PDF files, but nothing showed it. A Typst show rule now makes them blue and underlined, and LaTeX gets `colorlinks`.
 - pandoc runs in the background, four pages at a time. The first failure is shown with what pandoc said.
 
 Found while building it: pandoc 3.1.3 with Typst 0.15 fails, because that pandoc's Typst template names no font and newer Typst refuses that. The export retries once naming Typst's own default font, which works. Other mismatches between an old pandoc and a new Typst may still fail; the docs say to update pandoc or pick a LaTeX engine.
@@ -333,7 +335,10 @@ Settled during phase 6:
 
 - The command's words are `html`, `pdf`, `all` and `open`, in any order; a web page of the current page when none is given.
 - `open` was not asked for. It opens the result with `vim.ui.open` (the index, after `all`).
-- `:Wiki export all pdf` makes a PDF per page, with links between them ending in `.pdf`, and not one book of the whole wiki. Whether a PDF viewer follows such links depends on the viewer.
+- `:Wiki export all pdf` makes one document and there is no way to ask for a PDF per page, other than exporting pages one at a time. A single page's PDF still links to other pages as `.pdf` files, which only lead somewhere if those were exported too.
+- The table of contents shares the first page with the index, and lists two levels of headings.
+- Setext headings (underlined with `===`) get no id in the combined document, so a link to one leads to the start of its page. A heading ending in `{...}` would be read by pandoc as attributes there.
+- The link colour is fixed (`#1a5fb4`).
 - The default export directory is beside the wiki in Neovim's data directory, which is as awkward to reach as the wiki is. The message after an export gives the path.
 - A page open in a buffer is exported as the buffer has it, unsaved changes included, and is not saved.
 - Web pages embed their images. A page with many or large images gives a large file, and an image at a URL is fetched by pandoc while exporting.

@@ -134,13 +134,15 @@ Files moved outside Neovim aren't followed.
 | `:Wiki export` | The current page as a web page |
 | `:Wiki export pdf` | The current page as a PDF |
 | `:Wiki export all` | Every page as a web page |
-| `:Wiki export all pdf` | Every page as a PDF of its own |
+| `:Wiki export all pdf` | Every page in one PDF, `wiki.pdf` |
 
 Add `open` to open the result when it's done. The words can go in any order, and `<Tab>` completes them.
 
 Results go to a `wiki-export` directory beside the wiki, laid out the same way, so `sub/page.md` becomes `sub/page.html`. To put them somewhere else, set `export_dir` in the `wiki` section of [`overrides.lua`](../configuration.md#wiki).
 
 Links between pages lead to the exported pages. A web page includes its images, so it works on its own.
+
+The PDF of every page is a single document. It starts with a table of contents and the index, then each page begins on a new page, in the order `:Wiki pages` lists them. Links between pages jump within the document. Links in a PDF are blue and underlined.
 
 A page open in a buffer is exported as the buffer has it, saved or not. pandoc runs in the background, and the wiki tells you when it's done.
 

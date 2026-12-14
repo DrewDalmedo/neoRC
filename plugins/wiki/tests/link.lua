@@ -12,7 +12,15 @@ end
 return function(t)
     t.eq("no links", link.all("plain text [not a link] (nor this)"), {})
     t.eq("one link", link.all("see [the page](page.md) now"),
-        { { first = 5, last = 23, text = "the page", target = "page.md" } })
+        { { first = 5, last = 23, text = "the page", target = "page.md", target_first = 16, target_last = 22 } })
+    local function span(line)
+        local l = link.all(line)[1]
+        return line:sub(l.target_first, l.target_last)
+    end
+    t.eq("a target's span", span("x [a](b/c.md#d) y"), "b/c.md#d")
+    t.eq("a target's span keeps its angle brackets", span("[a](<b c.md>)"), "<b c.md>")
+    t.eq("a target's span leaves the title out", span('[a]( b.md "T" )'), "b.md")
+    t.eq("an empty target's span", span("[a]()"), "")
     t.eq("several links", targets("[a](a.md) and [b](b.md), [c](c.md)"), { "a.md", "b.md", "c.md" })
     t.eq("parentheses balance", targets("[a](a_(b).md) x"), { "a_(b).md" })
     t.eq("angle brackets hold spaces", targets("[a](<my page (1).md>)"), { "my page (1).md" })

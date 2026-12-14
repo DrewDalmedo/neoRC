@@ -354,6 +354,18 @@ function M.find(dir, quiet)
     end
 end
 
+--- The tag of the tracked directory at dir whose subdirectories are
+--- projects, or nil when dir isn't one. Real paths are compared.
+function M.scan_tag(dir)
+    local real = vim.uv.fs_realpath(dir)
+    if not real then return nil end
+    for _, entry in ipairs(tracked_entries(true)) do
+        if entry.kind == "scan" and vim.uv.fs_realpath(entry.path) == real then
+            return entry.tag
+        end
+    end
+end
+
 -- The name the picker lists the project at dir by, or nil when dir isn't
 -- a tracked project (for the statusline).
 function M.name(dir)

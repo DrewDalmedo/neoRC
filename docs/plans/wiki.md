@@ -1,6 +1,6 @@
 # Plan: Wiki
 
-Status: phases 1 to 3 are implemented with tests. Drew tried phase 1 and accepted it; phases 2 and 3 wait for him to try them by hand. Phases 4 and 5 are not started. All thirteen choices are decided.
+Status: all five phases are implemented with tests. Drew tried phases 1 to 3 by hand, on Windows too, and accepted them. Phases 4 and 5 wait for him to try them. Nothing is merged or tagged. All thirteen choices are decided.
 
 Stops for testing by hand: after phase 1, after phases 2 and 3, and after phases 4 and 5. Between them, gaps that are easy to undo are settled and listed under [Provisional](#provisional).
 
@@ -150,9 +150,10 @@ Out of scope for the first version: reference-style links (`[text][ref]`), `[[wi
 | `:Wiki project {name}` | | Open the named project's notes page |
 | `:Wiki projects` | | Insert the project block at the cursor, or refresh it |
 | `:Wiki dir` | | Print where the wiki is |
-| `:Wiki pages` | `<leader>wf` | Find a page by name (phase 3) |
-| `:Wiki grep` | `<leader>wg` | Search all pages (phase 3) |
-| `:Wiki rename [new]` | | Rename the current page and update links to it (phase 4) |
+| `:Wiki pages` | `<leader>wf` | Find a page by name |
+| `:Wiki grep` | `<leader>wg` | Search all pages |
+| `:Wiki rename [new]` | | Rename the current page and update links to it |
+| `:Wiki check` | | Report how the wiki sees the current buffer |
 
 One command with subcommands and completion, as `:Projects` and `:Anchor` have. `<leader>w` is unused today. Global keys go in `keybinds/wiki.lua`, registered in `keybinds/init.lua`.
 
@@ -231,9 +232,10 @@ plugins/wiki/
   list.lua       checkbox toggling: one pure function from lines to lines
   index.lua      render the project block into a list of lines; apply it to a buffer
   find.lua       the page picker and the search
+  rename.lua     :Wiki rename, rewriting links after a move, and the hook Harbor calls
   projects.lua   the only module that calls neo.plugins.projects: items to pages, find by cwd
   test.lua       the standalone runner
-  tests/         helpers.lua, paths.lua, link.lua, list.lua, nav.lua, projects.lua, toggle.lua, index.lua, find.lua
+  tests/         helpers.lua, paths.lua, link.lua, list.lua, nav.lua, projects.lua, toggle.lua, index.lua, find.lua, rename.lua, statusline.lua, windows.lua
 keybinds/wiki.lua
 docs/plugins/wiki.md
 ```
@@ -294,6 +296,23 @@ Settled during phase 1 without asking, and easy to change:
 - `:Wiki check` reports what the wiki makes of the current buffer: the directory, the buffer's name, both in their real form, whether it counts as a page, and what the statusline shows. It was added to find a Windows fault that couldn't be reproduced on Linux.
 - A file is in the wiki when its path is under the wiki's as written or in real form; either is enough. The statusline's name for a page is worked out afresh on each redraw and never remembered.
 - On macOS, paths are compared by case as written. Real paths cover the usual cases; a wiki directory typed in the wrong case in `overrides.lua` would not be recognised.
+
+Settled during phases 4 and 5:
+
+- `:Wiki rename` renames at once, with no confirmation float. It refuses a name that is taken, so nothing is overwritten, and renaming back undoes it.
+- `:Wiki rename` renames files only. A directory of pages is renamed in Harbor, and the links follow through the same hook.
+- The wiki's own `index.md` can't be renamed, since `:Wiki` would only make a new one.
+- A new name is relative to the page's directory, or to the wiki when it starts with `/`, and gets `.md` when it has no extension.
+- The page being renamed is saved first. Other open pages get the new links in their buffers: written at once when they had no unsaved changes, left modified when they had.
+- A rewritten link keeps its text, its anchor, its title, whether it started with `/` and whether it left out `.md`. A target in angle brackets comes out with `%20` instead.
+- Links that leave the wiki, and links to things that didn't move, are never touched. Reference-style links aren't links to the wiki at all, as before.
+- When a project's directory is renamed in Harbor and the new name already has notes, nothing moves and a message names both directories.
+- Notes follow a project that is a subdirectory of a tracked directory: renamed there, or moved to another tracked directory, where they go under the new tag. A project tracked by itself (`single = true`) is not followed, because its entry still names the old path, so it is no project until the entry is changed. Renames made outside Neovim, and a new `name =` in `overrides.lua`, are not followed either.
+- For this Projects gained `scan_tag(dir)`, beside `find(dir)`: once a project's directory is gone, its old tag can only be had from the tracked directory that held it.
+- Harbor calls the wiki after its own buffers and Anchor's slots are updated, and a failure there is a warning, never a failed save.
+- `:Wiki check` stays, as the first thing to run when a page isn't treated as one. The docs page lists it under troubleshooting.
+- The docs page says to back the wiki up, in a warning block.
+- No version tag was made. The change is a minor version by the rules in `development.md`.
 
 ## Choices
 

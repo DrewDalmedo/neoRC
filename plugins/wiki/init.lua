@@ -17,6 +17,8 @@
 --                     putting it in at the cursor when the index has none
 --   pages             find a page by its name, in the picker
 --   grep              search every page's text, in the picker
+--   rename [new]      rename the current page, and put right the links
+--                     to it and in it (see rename.lua)
 --   dir               say where the wiki is
 --   check             say what the wiki makes of the current buffer
 -- keybinds/wiki.lua maps <leader>ww (index), <leader>wf (pages),
@@ -248,13 +250,18 @@ function M.grep()
     return require("neo.plugins.wiki.find").grep()
 end
 
+--- :Wiki rename [new]
+function M.rename(new)
+    return require("neo.plugins.wiki.rename").rename_prompt(new)
+end
+
 --- :Wiki dir
 function M.where()
     notify(vim.fn.fnamemodify(paths.dir, ":~"))
     return paths.dir
 end
 
-local SUBCOMMANDS = { "check", "dir", "grep", "index", "pages", "project", "projects" }
+local SUBCOMMANDS = { "check", "dir", "grep", "index", "pages", "project", "projects", "rename" }
 
 --- Runs :Wiki with its arguments (a string).
 function M.command(args)
@@ -269,6 +276,8 @@ function M.command(args)
         return M.pages()
     elseif sub == "grep" then
         return M.grep()
+    elseif sub == "rename" then
+        return M.rename(rest)
     elseif sub == "dir" then
         return M.where()
     elseif sub == "check" then
@@ -352,7 +361,7 @@ function M.setup(opts)
     vim.api.nvim_create_user_command("Wiki", function(o) M.command(o.args) end, {
         nargs = "*",
         complete = M.complete,
-        desc = "Wiki: index, project, projects, pages, grep, dir, or check",
+        desc = "Wiki: index, project, projects, pages, grep, rename, dir, or check",
     })
 end
 

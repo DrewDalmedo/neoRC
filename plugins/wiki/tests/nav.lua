@@ -51,7 +51,7 @@ return function(t)
     vim.cmd("Wiki nonsense")
     t.ok("an unknown command is refused", H.noted("unknown command 'nonsense'"))
     t.eq("completion: commands", wiki.complete("", "Wiki ", 5),
-        { "check", "dir", "grep", "index", "pages", "project", "projects" })
+        { "check", "dir", "grep", "index", "pages", "project", "projects", "rename" })
     t.eq("completion: by prefix", wiki.complete("pr", "Wiki pr", 7), { "project", "projects" })
     t.eq("completion: nothing after a command that takes nothing", wiki.complete("", "Wiki pages ", 11), {})
 

@@ -28,12 +28,14 @@ local function closing_bracket(line, open)
     return nil
 end
 
--- The target of a link whose ( is at open, and the index of its closing
--- ), or nil when what follows isn't a link's (target "title").
+-- The target of a link whose ( is at open, the index of its closing ),
+-- and the indexes the target is written between (its < > included), or
+-- nil when what follows isn't a link's (target "title").
 local function destination(line, open)
     local i = open + 1
     while line:sub(i, i):match("%s") do i = i + 1 end
     local target
+    local from, to = i, nil
     if line:sub(i, i) == "<" then
         local close = line:find(">", i + 1, true)
         if not close then return nil end
@@ -57,6 +59,7 @@ local function destination(line, open)
         end
         target = line:sub(start, i - 1)
     end
+    to = i - 1
     while line:sub(i, i):match("%s") do i = i + 1 end
     local quote = line:sub(i, i)
     if quote == '"' or quote == "'" then
@@ -66,11 +69,13 @@ local function destination(line, open)
         while line:sub(i, i):match("%s") do i = i + 1 end
     end
     if line:sub(i, i) ~= ")" then return nil end
-    return target, i
+    return target, i, from, to
 end
 
---- Every link in line, in order: { first, last, text, target }, first and
---- last being the byte indexes (from 1) of its [ and its ).
+--- Every link in line, in order: { first, last, text, target,
+--- target_first, target_last }, first and last being the byte indexes
+--- (from 1) of its [ and its ), and the target's own those it is written
+--- between (target_last is target_first - 1 for an empty one).
 function M.all(line)
     local out, i = {}, 1
     while true do
@@ -80,13 +85,15 @@ function M.all(line)
         if open == 1 or line:sub(open - 1, open - 1) ~= "\\" then
             local close = closing_bracket(line, open)
             if close and line:sub(close + 1, close + 1) == "(" then
-                local target, last = destination(line, close + 1)
+                local target, last, from, to = destination(line, close + 1)
                 if target then
                     out[#out + 1] = {
                         first = open,
                         last = last,
                         text = line:sub(open + 1, close - 1),
                         target = target,
+                        target_first = from,
+                        target_last = to,
                     }
                     i = last + 1
                 end

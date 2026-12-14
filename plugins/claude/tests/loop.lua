@@ -101,6 +101,25 @@ return function(t)
         t.eq("stopping when nothing runs says so", c.lua("return notes[#notes]"), "claude: no build loop is running")
         t.eq("fix completes stop", c.lua("return vim.fn.getcompletion('Claude fix ', 'cmdline')"), { "stop" })
 
+        -- Offering what Claude edited as anchors.
+        vim.fn.writefile({ "y" }, project .. "/b.lua")
+        local offered = c.lua([[
+            local project = ...
+            local store = require("neo.plugins.anchor.store")
+            store.file = project .. "-anchor.json"
+            store.set(store.root(), { "a.lua" })
+            claude.session().edited = { [project .. "/a.lua"] = 5, [project .. "/b.lua"] = 2, [project .. "/build.lua"] = 3, [project .. "/gone.lua"] = 9 }
+            return vim.tbl_map(function(item) return { item.stored, item.count } end, claude.anchor_items(claude.session()))
+        ]], project)
+        t.eq("edited files are offered most-edited first, without anchored and missing ones", offered, { { "build.lua", 3 }, { "b.lua", 2 } })
+        c.lua("vim.cmd('Claude anchor')")
+        c.lua("vim.wait(150)")
+        c.keys("<CR>")
+        c.wait("return #require('neo.plugins.anchor.store').get(require('neo.plugins.anchor.store').root()) == 2")
+        t.eq("choosing one puts it in the next slot",
+            c.lua("local store = require('neo.plugins.anchor.store') return { store.get(store.root()), notes[#notes] }"),
+            { { "a.lua", "build.lua" }, "claude: build.lua is in slot 2" })
+
         -- Earlier conversations of this directory.
         local stored = sessions.dir(project):gsub("^" .. vim.pesc(sessions.config_dir()), home)
         vim.fn.mkdir(stored, "p")

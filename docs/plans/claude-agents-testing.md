@@ -183,11 +183,13 @@ Differs from the plan:
 - Agents in your own directory get no checkpoints and no rewind, since the commits would land on your branch. The plan didn't say either way.
 - "Merge" is a squash merge left staged, not a merge commit.
 
-Not checked: a merge with real conflicts in the take view, beyond the refusal; Windows and macOS.
+Checked against the real CLI (2.1.346, one agent, two turns): a checkpoint per turn, rewind to the first, taking a hunk, and a squash-merge finish that left the work staged and removed the worktree and branch.
+
+Not checked: a merge with real conflicts, beyond the refusal; cherry-pick, keep and discard against the real CLI (the stand-in only); Windows and macOS.
 
 ## Phase 9: the build loop, cost, earlier conversations
 
-Built: `:Claude fix`, the `makeprg`, `fix_rounds` and `budget` options, the total on the board, `:Claude sessions`.
+Built: `:Claude fix`, the `makeprg`, `fix_rounds` and `budget` options, the total on the board, `:Claude sessions`, `:Claude anchor`.
 
 Try:
 
@@ -196,7 +198,8 @@ Try:
 3. Set `makeprg` for one project in `overrides.lua` and check `:Claude fix` uses it there and your own `makeprg` elsewhere, and that `:set makeprg?` is unchanged afterwards.
 4. `:Claude sessions` in a directory you've used Claude Code in from the terminal. Pick an old conversation and ask "what were we doing?".
 5. Run two board agents and compare the board's total with the two transcripts' costs.
-6. Set `budget = 0.05`, start a board agent on something long, and see what running out looks like in its transcript.
+6. After a conversation that edited a few files, `:Claude anchor`. Pick one and check it has a slot (`:Anchor`).
+7. Set `budget = 0.05`, start a board agent on something long, and see what running out looks like in its transcript.
 
 Decide:
 
@@ -206,7 +209,7 @@ Decide:
 Differs from the plan:
 
 - Costs count from when Neovim started. A saved agent picked up later starts from nothing, because Claude Code reports cost per process.
-- Offering an agent's most-edited files as anchor slots isn't built.
+- Anchors are offered when you ask (`:Claude anchor`), not on their own when a turn ends.
 - No version number was bumped: this branch isn't for merging yet.
 
-Not checked: step 6 (what the CLI prints when a budget runs out) has never been run; `:make` with a real compiler; Windows, where `:make` goes through `cmd.exe`; the conversation list's path rule on Windows and macOS (checked on Linux against Claude Code 2.1.346's real files).
+Not checked: step 7 (what the CLI prints when a budget runs out) has never been run; `:make` with a real compiler; Windows, where `:make` goes through `cmd.exe`; the conversation list's path rule on Windows and macOS (checked on Linux against Claude Code 2.1.346's real files).

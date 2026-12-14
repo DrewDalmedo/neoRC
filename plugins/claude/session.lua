@@ -46,6 +46,8 @@ function Session:reset()
     self.requests = 0
     -- The files this turn changed: { path, hunks }, in order.
     self.changes = {}
+    -- How many times each file was edited in this conversation, by path.
+    self.edited = {}
     -- The id of Claude's latest message: where a later prompt forks from.
     self.at = nil
 end
@@ -181,6 +183,7 @@ local function on_user(self, msg)
             tool.done = true
             if detail and not tool.is_error and type(detail.filePath) == "string"
                 and type(detail.structuredPatch) == "table" then
+                self.edited[detail.filePath] = (self.edited[detail.filePath] or 0) + 1
                 self.changes[#self.changes + 1] = {
                     path = detail.filePath,
                     tool = tool.name,

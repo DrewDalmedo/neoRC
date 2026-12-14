@@ -23,6 +23,7 @@
 --   :Claude board      the dispatch board: a line per agent, edited to
 --                      start, steer and stop them
 --   :Claude fix        build, send the errors, build again, until it's clean
+--   :Claude anchor     offer the files this conversation edited as anchors
 --   :Claude sessions   pick up an earlier conversation of this directory
 --   :Claude take       an agent's work against your branch, hunk by hunk
 --   :Claude finish     merge, cherry-pick, keep or discard an agent's work
@@ -332,6 +333,76 @@ function M.new(opts)
     ui.show(session)
 end
 
+--- The files `session`'s conversation edited that aren't anchored yet,
+--- most-edited first: { path (absolute), stored, count }. A worktree
+--- agent's files are your own copies of them.
+function M.anchor_items(session)
+    local ok, store = pcall(require, "neo.plugins.anchor.store")
+    if not ok then return {} end
+    local root = store.root()
+    local slots = store.get(root)
+    local taken = {}
+    for _, slot in ipairs(slots) do taken[slot] = true end
+    local agent, items = session.agent, {}
+    for path, count in pairs(session.edited or {}) do
+        path = vim.fs.normalize(path)
+        if agent.worktree and agent.repo then
+            local prefix = vim.fs.normalize(agent.worktree) .. "/"
+            if path:sub(1, #prefix) == prefix then path = vim.fs.joinpath(agent.repo, path:sub(#prefix + 1)) end
+        end
+        if vim.fn.filereadable(path) == 1 then
+            local stored = store.to_stored(store.real(path), root)
+            if not taken[stored] then items[#items + 1] = { path = path, stored = stored, count = count } end
+        end
+    end
+    table.sort(items, function(a, b)
+        if a.count ~= b.count then return a.count > b.count end
+        return a.stored < b.stored
+    end)
+    return items
+end
+
+--- Offers the files this conversation edited most as Anchor slots.
+function M.offer_anchors(session)
+    session = session or M.current_session()
+    local ok, store = pcall(require, "neo.plugins.anchor.store")
+    if not ok then
+        notify("the Anchor plugin isn't there", vim.log.levels.ERROR)
+        return
+    end
+    local items = M.anchor_items(session)
+    if #items == 0 then
+        notify("this conversation has edited no files that aren't anchored already")
+        return
+    end
+    for _, item in ipairs(items) do
+        item.display = ("%2d edit%s  %s"):format(item.count, item.count == 1 and " " or "s", item.stored)
+    end
+    require("neo.plugins.picker").open({
+        title = " Anchor a file Claude edited ",
+        items = items,
+        on_select = function(item)
+            local root = store.root()
+            local slots = store.get(root)
+            local at = #slots + 1
+            for i, slot in ipairs(slots) do
+                if slot == "" then
+                    at = i
+                    break
+                end
+            end
+            slots[at] = item.stored
+            local saved, err = store.set(root, slots)
+            if not saved then
+                notify("couldn't save the list: " .. tostring(err), vim.log.levels.ERROR)
+                return
+            end
+            pcall(vim.cmd, "redrawstatus!")
+            notify(("%s is in slot %d"):format(item.stored, at))
+        end,
+    })
+end
+
 --- Picks up the conversation `id` in the working directory's session.
 function M.resume(id)
     local session = M.session()
@@ -633,6 +704,7 @@ local COMMANDS = {
         end
     end,
     sessions = function() M.sessions() end,
+    anchor = function() M.offer_anchors() end,
     take = function() require("neo.plugins.claude.take").open(M.current_session().agent) end,
     finish = function() require("neo.plugins.claude.take").finish(M.current_session().agent) end,
     rewind = function()

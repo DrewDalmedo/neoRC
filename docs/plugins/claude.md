@@ -86,6 +86,7 @@ In the prompt:
 | `:Claude board` | Open the [dispatch board](#the-dispatch-board). `<leader>kb` does this |
 | `:Claude fix [rounds]` | Run the [build loop](#the-build-loop). `:Claude fix stop` ends it |
 | `:Claude sessions` | Pick up an [earlier conversation](#earlier-conversations) of the working directory |
+| `:Claude anchor` | Offer the files this conversation edited, most-edited first, to put one in an [Anchor](anchor.md) slot |
 | `:Claude take` | Open the agent's work [against your branch](#taking-an-agents-work), hunk by hunk. The agent is the one whose transcript you're in |
 | `:Claude finish` | Merge, cherry-pick, keep or discard that agent's work, and remove its worktree |
 | `:Claude rewind` | Put that agent's files back to an [earlier turn](#checkpoints-and-rewind) |

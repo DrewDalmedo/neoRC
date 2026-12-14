@@ -22,10 +22,12 @@
 -- is. Other links are untouched. A web page carries its pictures inside
 -- it, so it stands alone.
 --
--- The PDF of all pages is one document, wiki.pdf: the index first, then
--- the others in the order :Wiki pages lists them, each starting a page of
--- its own, with a table of contents before them. Links between pages
--- become links within the document (see M.combine).
+-- The PDF of all pages is one document, wiki.pdf, with the pages in the
+-- order of a tree made from their links (see M.tree): the index, then
+-- each page it links to followed by the pages that one links to, and so
+-- on down; pages nothing links to come last. Each starts a page of its
+-- own, and the table of contents before them shows the tree. Links
+-- between pages become links within the document (see M.combine).
 --
 -- A PDF is laid out by a template of the wiki's own: templates/wiki.typ
 -- for Typst and templates/wiki.tex for the LaTeX engines, made to look
@@ -257,8 +259,11 @@ end
 local PAGEBREAK = { "```{=typst}", "#pagebreak()", "```", "", "```{=latex}", "\\newpage", "```", "" }
 
 --- Every page in one document, for the PDF of the whole wiki. pages is
---- the list of pages (relative to the wiki) in the order they come, and
---- read(rel) gives a page's lines. Each page starts with a heading that
+--- the list of pages (relative to the wiki) in the order they come, or
+--- M.tree's list of them, and read(rel) gives a page's lines. With the
+--- tree, a page's headings are moved down by its depth (M.shift), so the
+--- contents show which page is under which, and the pages no link leads
+--- to follow a heading of their own, "Unlinked pages". Each page starts with a heading that
 --- names it (its own first line when that is one, else one made from its
 --- title) and every heading is given an id, so that
 ---   a link to a page leads to where it starts in the document
@@ -279,10 +284,13 @@ function M.combine(pages, read, opts)
 
     -- first, where everything is: each page's id, and its headings' ids
     local docs, by_key = {}, {}
-    for i, rel in ipairs(pages) do
+    for i, entry in ipairs(pages) do
+        local rel = type(entry) == "table" and entry.rel or entry
         local lines = read(rel) or {}
         local heads, fenced = headings_of(lines)
-        local doc = { rel = rel, lines = lines, heads = heads, fenced = fenced, id = "wiki-" .. i, anchors = {}, ids = {} }
+        local doc = { rel = rel, lines = lines,
+            shift = type(entry) == "table" and M.shift(entry.depth) or 0,
+            unlinked = type(entry) == "table" and entry.unlinked or false, heads = heads, fenced = fenced, id = "wiki-" .. i, anchors = {}, ids = {} }
         local first
         for row, line in ipairs(lines) do
             if vim.trim(line) ~= "" then
@@ -322,14 +330,18 @@ function M.combine(pages, read, opts)
         if i > 1 then
             vim.list_extend(out, PAGEBREAK)
         end
+        if doc.unlinked and not (docs[i - 1] and docs[i - 1].unlinked) then
+            vim.list_extend(out, { "# Unlinked pages {#wiki-unlinked}", "" })
+        end
         if not doc.titled then
-            vim.list_extend(out, { ("# %s {#%s}"):format(M.title(doc.lines, doc.rel), doc.id), "" })
+            vim.list_extend(out, { ("%s %s {#%s}"):format(("#"):rep(1 + doc.shift),
+                M.title(doc.lines, doc.rel), doc.id), "" })
         end
         local dir = rename.dirname(doc.rel)
         for row, line in ipairs(doc.lines) do
             local head = doc.heads[row]
             if head then
-                line = ("%s %s {#%s}"):format(("#"):rep(head.level), head.text, doc.ids[row])
+                line = ("%s %s {#%s}"):format(("#"):rep(math.min(6, head.level + doc.shift)), head.text, doc.ids[row])
             elseif not doc.fenced[row] then
                 local links = link.all(line)
                 for j = #links, 1, -1 do
@@ -397,7 +409,7 @@ function M.args(format, out, title, engine, extra, combined, about)
             end
         end
         if combined then
-            vim.list_extend(args, { "--toc", "--toc-depth=2" })
+            vim.list_extend(args, { "--toc", "--toc-depth=3" })
         end
     else
         vim.list_extend(args, { "--to=html5", "--standalone", "--metadata=pagetitle:" .. title })
@@ -520,18 +532,97 @@ function M.header(rel)
     return require("neo.plugins.wiki").label(vim.fs.joinpath(paths.dir, rel)) or ("Wiki: " .. rel)
 end
 
---- The pages in the order the one document has them: the index, then the
---- rest as :Wiki pages lists them.
-function M.ordered(pages)
-    local out, rest = {}, {}
-    for _, rel in ipairs(pages) do
-        if paths.key(rel) == paths.key(paths.INDEX) then
-            out[#out + 1] = rel
-        else
-            rest[#rest + 1] = rel
+--- The pages as a tree, for the one document: which page comes under
+--- which, by the links between them. The index is the root. A page's
+--- children are the pages it links to, in the order it links to them; a
+--- page linked from several places goes where it is nearest the index,
+--- and of those under the page that comes first (each page is found
+--- level by level, then the tree is read out top to bottom). Pages no
+--- link leads to from the index come last, as :Wiki pages lists them,
+--- each with what only it leads to under it.
+--- Returns the pages in the order the document has them, each
+--- { rel, depth, unlinked }: depth 0 for the index, 1 for what it links
+--- to, and so on; unlinked pages start again at 1. read and opts are
+--- M.combine's.
+function M.tree(pages, read, opts)
+    opts = opts or {}
+    local function stat_is(kind)
+        return function(path)
+            local stat = uv.fs_stat(vim.fs.joinpath(paths.dir, path))
+            return stat ~= nil and stat.type == kind
         end
     end
-    return vim.list_extend(out, rest)
+    local is_dir = opts.is_dir or stat_is("directory")
+    local is_file = opts.is_file or stat_is("file")
+    local by_key = {}
+    for _, rel in ipairs(pages) do
+        by_key[paths.key(rel)] = rel
+    end
+    -- the pages rel links to, in order, each once
+    local function links_of(rel)
+        local lines = read(rel) or {}
+        local _, fenced = headings_of(lines)
+        local out, seen = {}, {}
+        for row, line in ipairs(lines) do
+            if not fenced[row] then
+                for _, l in ipairs(link.all(line)) do
+                    local parsed = link.parse(l.target)
+                    local page = not parsed.url and parsed.path and page_for(parsed.path, rel, is_dir, is_file)
+                    local to = page and by_key[paths.key(page)]
+                    if to and to ~= rel and not seen[to] then
+                        seen[to] = true
+                        out[#out + 1] = to
+                    end
+                end
+            end
+        end
+        return out
+    end
+
+    local placed, children = {}, {}
+    -- level by level from root, taking the pages nothing has taken yet
+    local function grow(root)
+        placed[root] = true
+        local queue, at = { root }, 1
+        while queue[at] do
+            local rel = queue[at]
+            at = at + 1
+            children[rel] = {}
+            for _, to in ipairs(links_of(rel)) do
+                if not placed[to] then
+                    placed[to] = true
+                    table.insert(children[rel], to)
+                    queue[#queue + 1] = to
+                end
+            end
+        end
+    end
+    local out = {}
+    local function read_out(rel, depth, unlinked)
+        out[#out + 1] = { rel = rel, depth = depth, unlinked = unlinked or nil }
+        for _, child in ipairs(children[rel] or {}) do
+            read_out(child, depth + 1, unlinked)
+        end
+    end
+    local index = by_key[paths.key(paths.INDEX)]
+    if index then
+        grow(index)
+        read_out(index, 0)
+    end
+    for _, rel in ipairs(pages) do
+        if not placed[rel] then
+            grow(rel)
+            read_out(rel, index and 1 or 0, index and true or nil)
+        end
+    end
+    return out
+end
+
+--- How far a page's headings are moved down for its depth in the tree:
+--- its title is a first-level heading at the top, a second-level one
+--- under the index, and a third-level one below that, however deep.
+function M.shift(depth)
+    return math.min(depth or 0, 2)
 end
 
 M.COMBINED = "wiki.pdf"
@@ -642,9 +733,10 @@ function M.export(opts)
     end
     if opts.all and format == "pdf" then
         -- one document of them all
-        pages = M.ordered(pages)
+        local tree = M.tree(pages, read)
+        pages = vim.tbl_map(function(entry) return entry.rel end, tree)
         result.file = vim.fs.joinpath(dir, M.COMBINED)
-        pandoc(M.combine(pages, read), {
+        pandoc(M.combine(tree, read), {
             format = format,
             out = result.file,
             engine = engine,

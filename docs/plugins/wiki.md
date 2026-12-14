@@ -142,7 +142,16 @@ Results go to a `wiki-export` directory beside the wiki, laid out the same way, 
 
 Links between pages lead to the exported pages. A web page includes its images, so it works on its own.
 
-The PDF of every page is a single document. It starts with a title page and a table of contents, then the index, then each page on a new page, in the order `:Wiki pages` lists them. Links between pages jump within the document.
+The PDF of every page is a single document. It starts with a title page and a table of contents, and each page begins on a new page. Links between pages jump within the document.
+
+The pages are ordered as a tree built from their links:
+
+- The index comes first.
+- Each page the index links to follows, in the order the index links to them. Right after each one come the pages it links to, and so on down.
+- A page linked from several places appears once, at the place closest to the index.
+- Pages that nothing links to come last, under an "Unlinked pages" heading.
+
+The table of contents shows the tree. To do that, a page's headings move down a level under the index and two levels below that.
 
 A page open in a buffer is exported as the buffer has it, saved or not. pandoc runs in the background, and the wiki tells you when it's done.
 

@@ -123,7 +123,7 @@ return function(t)
         { "pandoc", "--from=gfm+raw_attribute+attributes", "--output=/out/wiki.pdf", "--pdf-engine=xelatex",
             "--variable=colorlinks:true", "--template=" .. templates .. "/wiki.tex",
             "--metadata=wiki-header:Front", "--metadata=wiki-date:2026-12-14", "--metadata=wiki-title:Front",
-            "--metadata=wiki-subtitle:3 pages", "--toc", "--toc-depth=2" })
+            "--metadata=wiki-subtitle:3 pages", "--toc", "--toc-depth=3" })
     export.template = "/my/own.typ"
     t.eq("the option's template is used whatever the engine", { export.template_for("typst"), export.template_for("weasyprint") },
         { "/my/own.typ", "/my/own.typ" })
@@ -132,8 +132,47 @@ return function(t)
         { "pandoc", "--from=gfm+raw_attribute", "--output=o.pdf", "--pdf-engine=weasyprint", "--variable=colorlinks:true" })
 
     -- every page as one document
-    t.eq("the index comes first", export.ordered({ "a.md", "index.md", "projects/x/y/index.md", "z.md" }),
-        { "index.md", "a.md", "projects/x/y/index.md", "z.md" })
+    -- the tree the one document is ordered by
+    local web = {
+        ["index.md"] = { "[b](b.md) [a](a.md) [b again](b.md) [gone](gone.md) [me](index.md)", "```", "[z](z.md)", "```" },
+        ["a.md"] = { "[c](c.md) [up](index.md)" },
+        ["b.md"] = { "[c](c.md) [d](sub/d.md) [a](a.md)" },
+        ["c.md"] = { "[a](a.md) [e](/sub/e)" },
+        ["sub/d.md"] = { "[e](e.md)" },
+        ["sub/e.md"] = { "no links" },
+        ["y.md"] = { "[z](z.md) [a](a.md)" },
+        ["z.md"] = { "[y](y.md)" },
+    }
+    local nothing = { is_dir = function() return false end, is_file = function() return false end }
+    local function shape(tree)
+        return vim.tbl_map(function(e) return ("%d %s%s"):format(e.depth, e.rel, e.unlinked and " *" or "") end, tree)
+    end
+    local all_pages = { "a.md", "b.md", "c.md", "index.md", "sub/d.md", "sub/e.md", "y.md", "z.md" }
+    t.eq("pages are ordered by the links from the index: nearest it first, then in link order",
+        shape(export.tree(all_pages, function(rel) return web[rel] end, nothing)),
+        { "0 index.md", "1 b.md", "2 c.md", "3 sub/e.md", "2 sub/d.md", "1 a.md", "1 y.md *", "2 z.md *" })
+    t.eq("without an index, each page that nothing has taken starts a tree",
+        shape(export.tree({ "a.md", "c.md", "sub/e.md", "z.md" }, function(rel) return web[rel] end, nothing)),
+        { "0 a.md", "1 c.md", "2 sub/e.md", "0 z.md" })
+    t.eq("a page that can't be read has no links", shape(export.tree({ "index.md", "q.md" }, function() return nil end, nothing)),
+        { "0 index.md", "1 q.md *" })
+    t.eq("headings move down with depth, two levels at most", { export.shift(0), export.shift(1), export.shift(2), export.shift(5) },
+        { 0, 1, 2, 2 })
+    local nested = table.concat(export.combine(
+        { { rel = "index.md", depth = 0 }, { rel = "a.md", depth = 1 }, { rel = "deep.md", depth = 4 },
+            { rel = "x.md", depth = 1, unlinked = true }, { rel = "y.md", depth = 2, unlinked = true } },
+        function(rel)
+            return ({ ["index.md"] = { "# Front", "## Part", "[a](a.md)" }, ["a.md"] = { "# A", "###### Six" },
+                ["deep.md"] = { "# Deep", "## Under" }, ["x.md"] = { "text" }, ["y.md"] = { "# Y" } })[rel]
+        end, nothing), "\n")
+    local function nest(piece) return nested:find(piece, 1, true) ~= nil end
+    t.ok("the index keeps its heading levels", nest("# Front {#wiki-1}\n## Part {#wiki-1-2}\n[a](#wiki-2)"))
+    t.ok("a page under it is a level down, and no heading goes past the sixth",
+        nest("\n## A {#wiki-2}\n###### Six {#wiki-2-2}"))
+    t.ok("deeper pages stop at the third level", nest("\n### Deep {#wiki-3}\n#### Under {#wiki-3-2}"))
+    t.ok("unlinked pages follow one heading of their own",
+        nest("# Unlinked pages {#wiki-unlinked}\n\n## x {#wiki-4}\n\ntext") and nest("\n### Y {#wiki-5}")
+        and select(2, nested:gsub("Unlinked pages", "")) == 1)
     local book = {
         ["index.md"] = { "# Front", "", "[n](notes.md) [p](notes.md#part-one) [a](projects/Code/alpha/) [gone](gone.md)",
             "[me](#front) [web](https://x.y) ![pic](pic.png)" },

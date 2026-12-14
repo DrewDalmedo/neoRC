@@ -6,3 +6,4 @@ vim.keymap.set("n", "<leader>kc", "<cmd>Claude context<cr>", { desc = "Claude: A
 vim.keymap.set("x", "<leader>kc", ":Claude context<cr>", { desc = "Claude: Add Context from the Selection" })
 vim.keymap.set("n", "<leader>ka", "<cmd>Claude agents<cr>", { desc = "Claude: Agents" })
 vim.keymap.set("n", "<leader>kq", "<cmd>Claude queue<cr>", { desc = "Claude: Permission Queue" })
+vim.keymap.set("n", "<leader>kb", "<cmd>Claude board<cr>", { desc = "Claude: Dispatch Board" })

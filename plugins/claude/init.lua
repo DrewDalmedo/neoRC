@@ -20,6 +20,8 @@
 --   :Claude prompt [name]   put a prompt file in the prompt
 --   :Claude allow | always | deny    answer the waiting tool call
 --   :Claude agents     every agent, with its state; pick one to open it
+--   :Claude board      the dispatch board: a line per agent, edited to
+--                      start, steer and stop them
 --   :Claude queue      every waiting tool call, across agents
 --   :Claude changes    the last turn's changed hunks, in quickfix
 --   :[range]Claude review [ref|file]   ask for findings as diagnostics
@@ -47,6 +49,19 @@ end
 --- The session of the working directory, made the first time.
 function M.session()
     return registry.main(cwd()).session
+end
+
+--- The session the current buffer belongs to, when it is an agent's
+--- transcript or prompt; else the working directory's.
+function M.current_session()
+    local buf = vim.api.nvim_get_current_buf()
+    for _, agent in ipairs(registry.list()) do
+        local session = agent.session
+        if session and ((session.view and session.view.buf == buf) or (session.input and session.input.buf == buf)) then
+            return session
+        end
+    end
+    return M.session()
 end
 
 -- Picks up files Claude just rewrote, as Keel does after git. Buffers with
@@ -79,7 +94,7 @@ local function start(session)
     local mcp_file, allowed
     if options.tools then
         local mcp = require("neo.plugins.claude.mcp")
-        mcp_file = mcp.config_file(session.agent.id, { root = session.cwd })
+        mcp_file = mcp.config_file(session.agent.id, { root = session.cwd, main = session.agent.repo })
         allowed = mcp_file and mcp.allowed() or nil
     end
     local proc, err
@@ -101,9 +116,16 @@ local function start(session)
             if msg.type == "user" or msg.type == "result" then reload_buffers() end
             if msg.type == "result" then
                 if not ui.visible(session) then session.unread = true end
-                local count = results.set_changes(session)
-                if count > 0 then
-                    session:notice(("%d change%s in quickfix (:Claude changes)"):format(count, count == 1 and "" or "s"))
+                -- A board agent's changes wait until asked for: several
+                -- agents finishing would each take over the quickfix list.
+                if session.agent.main then
+                    local count = results.set_changes(session)
+                    if count > 0 then
+                        session:notice(("%d change%s in quickfix (:Claude changes)"):format(count, count == 1 and "" or "s"))
+                    end
+                elseif #session.changes > 0 then
+                    local count = #results.change_items(session.changes)
+                    session:notice(("%d change%s (:Claude changes from here lists them)"):format(count, count == 1 and "" or "s"))
                 end
             end
             if #session.pending > waiting and not ui.visible(session) then
@@ -300,23 +322,42 @@ function M.forget(session)
     end
 end
 
---- Shows an agent's transcript and prompt. entry: an agent, or one from
---- an earlier Neovim as registry.list() gives it, which is picked up
---- where it left off.
-function M.open_agent(entry)
-    local agent = entry
-    if entry.saved then
-        agent = registry.get(entry.id) or registry.add({
-            id = entry.id, dir = entry.dir, name = entry.name, task = entry.task,
-            worktree = entry.worktree, branch = entry.branch,
-            session_id = entry.session_id, main = entry.id == entry.dir,
-        })
-        if entry.session_id and #agent.session.blocks == 0 then
-            agent.session:notice("Your next prompt picks up where this agent left off. Its earlier messages aren't shown.")
-        end
+--- Makes an agent of an earlier Neovim one of this one's, to pick up
+--- where it left off. entry: as registry.list() gives it.
+function M.adopt(entry)
+    if not entry.saved then return entry end
+    local agent = registry.get(entry.id) or registry.add({
+        id = entry.id, dir = entry.dir, name = entry.name, task = entry.task,
+        worktree = entry.worktree, branch = entry.branch, repo = entry.repo,
+        mode = entry.worktree and config.get().board_mode or nil,
+        session_id = entry.session_id, main = entry.id == entry.dir,
+    })
+    if entry.session_id and #agent.session.blocks == 0 then
+        agent.session:notice("Your next prompt picks up where this agent left off. Its earlier messages aren't shown.")
     end
+    return agent
+end
+
+--- Shows an agent's transcript and prompt. entry: an agent, or one from
+--- an earlier Neovim, which is picked up where it left off.
+function M.open_agent(entry)
+    local agent = M.adopt(entry)
     ui.show(agent.session)
     return agent
+end
+
+--- Stops an agent and takes it off the list. Its files stay.
+function M.drop_agent(entry)
+    local agent = not entry.saved and entry or nil
+    if agent then
+        stop(agent.session)
+        for _, view in ipairs({ agent.session.view, agent.session.input }) do
+            if view and vim.api.nvim_buf_is_valid(view.buf) then
+                pcall(vim.api.nvim_buf_delete, view.buf, { force = true })
+            end
+        end
+    end
+    registry.remove(entry.id)
 end
 
 local function short(path)
@@ -527,8 +568,13 @@ local COMMANDS = {
     always = function() M.answer("always") end,
     deny = function() M.answer("deny") end,
     agents = function() M.agents() end,
+    board = function() require("neo.plugins.claude.board").open() end,
     queue = function() require("neo.plugins.claude.queue").open() end,
-    changes = function() results.show_changes(M.session()) end,
+    changes = function()
+        local session = M.current_session()
+        if not session.agent.main then results.set_changes(session) end
+        results.show_changes(session)
+    end,
     review = function(args, cmd)
         local name = vim.api.nvim_buf_get_name(0)
         if cmd.range > 0 and name ~= "" and vim.bo.buftype == "" then
@@ -579,6 +625,7 @@ function M.setup(opts)
     ui.setup()
     results.setup()
     require("neo.plugins.claude.queue").setup()
+    require("neo.plugins.claude.board").setup()
     -- "2 need you" on every window's statusline, and each project's
     -- agent's state in the Projects picker.
     local has_statusline, statusline = pcall(require, "neo.plugins.picker.statusline")

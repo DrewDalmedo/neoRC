@@ -83,6 +83,7 @@ In the prompt:
 | `:Claude prompt <name>` | Put a [prompt file](#prompt-files) in the prompt |
 | `:Claude allow`, `always`, `deny` | Answer the waiting tool call from anywhere |
 | `:Claude agents` | List every [agent](#agents) with its state. `<leader>ka` does this |
+| `:Claude board` | Open the [dispatch board](#the-dispatch-board). `<leader>kb` does this |
 | `:Claude queue` | Open the [permission queue](#the-permission-queue). `<leader>kq` does this |
 | `:Claude changes` | Open the last turn's changed hunks in quickfix |
 | `:Claude review [ref\|file]` | Ask for a [review](#reviews) as findings. With a range, of those lines |
@@ -194,6 +195,52 @@ Each working directory has its own agent: its own conversation and Claude Code p
 When any agent needs you, every window's statusline says so after the file name: `1 needs you`, `2 need you`. The Projects picker shows a project's agent's state after its name when it isn't idle.
 
 The list is saved in `neo/claude.json` in Neovim's data directory, with each agent's directory and Claude session id. No process outlives Neovim, but opening a `stopped` agent picks its conversation up with your next prompt. The earlier messages aren't shown. The `agents_file` option moves the file.
+
+## The dispatch board
+
+`:Claude board` (`<leader>kb`) opens `claude://board`, a buffer with one agent per line that you edit to hand out work:
+
+```text
+[working]    fix-parser  Make the parser accept trailing commas
+[needs you]  docs-keel   Update Keel's docs for the new log keys
+[new]        Add a :Claude cost command
+```
+
+Write the buffer (`:w`) and it shows what it will do, then does it on `y`:
+
+| You | It |
+|---|---|
+| Add a line | Starts an agent on that task, in a new [worktree](#worktrees) of the working directory's repository |
+| Change a task | Sends the new text to that agent as its next prompt |
+| Delete a line | Stops that agent and takes it off the board. Its worktree and branch stay |
+
+A new line is the task itself. The agent is named after the task's first words, or write `name: task` to choose the name. The state in front of each line and the cost after it are drawn, not text, so you can't edit them by mistake, and they update as the agents work.
+
+| Key | Action |
+|---|---|
+| `<CR>` | Open the agent's transcript and prompt |
+| `gw` | Open the agent's worktree in [Keel](keel.md), in a new tab page |
+| `gR` | Redraw, dropping unsaved edits |
+| `g?` | List these keys |
+
+Board agents start in the `board_mode` permission mode, `acceptEdits` by default: they edit freely inside their worktree and still ask before running commands. Those requests show in the [permission queue](#the-permission-queue). The board refuses to start more agents than `max_agents` (4) working at once.
+
+A board agent's changed hunks aren't put in quickfix when its turn ends, since several agents would keep replacing the list. `:Claude changes` from its transcript lists them.
+
+### Worktrees
+
+Each board agent works in its own Git worktree, on its own branch, so agents never touch each other's files or yours:
+
+```text
+~/Projects/neo                       your checkout
+~/Projects/neo-claude/fix-parser     the agent's, on branch claude/fix-parser
+```
+
+Worktrees live beside the repository, not inside it, so file search and grep don't find every agent's copy. The working directory has to be in a Git repository to start a board agent.
+
+Nothing removes a worktree for you yet. `git worktree remove` and `git branch -d` do it by hand.
+
+An agent in a worktree asks the [editor tools](#editor-tools) about its own copy of a file, which Neovim hasn't opened. For diagnostics and the language server, your copy of the same file answers while the two are identical. Once they differ, the tool says so and doesn't answer.
 
 ## The permission queue
 

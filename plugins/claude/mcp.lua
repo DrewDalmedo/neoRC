@@ -74,6 +74,38 @@ local function buffer_of(root, path)
     return nil
 end
 
+-- The buffer to answer about path from, for diagnostics and the language
+-- server. An agent in a worktree asks about its own copy of a file, which
+-- Neovim hasn't opened: your working tree's copy stands in for it while
+-- the two are the same, and not otherwise. Returns the buffer, or nil and
+-- why not.
+local function buffer_for(agent, root, path)
+    local buf = buffer_of(root, path)
+    if buf then return buf end
+    local main = agents[agent] and agents[agent].main
+    local full = absolute(root, path)
+    if main and full:sub(1, #root + 1) == root .. "/" then
+        local twin = buffer_of(main, vim.fs.joinpath(main, full:sub(#root + 2)))
+        if twin then
+            local ok, lines = pcall(vim.fn.readfile, full)
+            if ok and vim.deep_equal(lines, vim.api.nvim_buf_get_lines(twin, 0, -1, false)) then
+                return twin
+            end
+            return nil, path .. " differs between the user's working tree and your worktree, so Neovim's answers wouldn't fit your copy."
+        end
+    end
+    return nil, path .. " isn't open in Neovim."
+end
+
+-- A path as the agent should see it: under its own root, or under the
+-- repository its worktree is of.
+local function shown(agent, root, path)
+    local main = agents[agent] and agents[agent].main
+    local rel = context.relative(root, path)
+    if rel == vim.fs.normalize(path) and main then rel = context.relative(main, path) end
+    return rel
+end
+
 -- The file window you are in, or were last in.
 local function file_window()
     local wins = { vim.api.nvim_get_current_win(), vim.fn.win_getid(vim.fn.winnr("#")) }
@@ -130,12 +162,14 @@ local function buffer(args, root)
     return head .. "\n" .. table.concat(lines, "\n")
 end
 
-local function diagnostics(args, root)
+local function diagnostics(args, root, agent)
     local ctx = { root = root }
     local lines, why
     if type(args.path) == "string" then
-        ctx.buf = buffer_of(root, args.path)
-        if not ctx.buf then return nil, args.path .. " isn't open in Neovim, so it has no diagnostics here." end
+        local buf, reason = buffer_for(agent, root, args.path)
+        if not buf then return nil, reason .. " It has no diagnostics here." end
+        ctx.buf = buf
+        ctx.root = vim.api.nvim_buf_get_name(buf):sub(1, #root + 1) == root .. "/" and root or (agents[agent].main or root)
         lines, why = context.get("diagnostics", ctx)
     else
         ctx.buf = vim.api.nvim_get_current_buf()
@@ -171,7 +205,7 @@ local function character(buf, row, col, encoding)
     return encoding == "utf-32" and utf32 or utf16
 end
 
-local function location_line(root, loc)
+local function location_line(root, loc, agent)
     local uri = loc.uri or loc.targetUri
     local range = loc.range or loc.targetSelectionRange or loc.targetRange
     if not uri or not range then return nil end
@@ -185,7 +219,7 @@ local function location_line(root, loc)
         local ok, lines = pcall(vim.fn.readfile, path, "", row + 1)
         text = ok and lines[row + 1] or ""
     end
-    return ("%s:%d: %s"):format(context.relative(root, path), row + 1, vim.trim(text))
+    return ("%s:%d: %s"):format(shown(agent, root, path), row + 1, vim.trim(text))
 end
 
 local function hover_text(contents)
@@ -210,12 +244,12 @@ local function symbol_lines(root, path, symbols, depth, out)
     return out
 end
 
-local function lsp(args, root)
+local function lsp(args, root, agent)
     local method = LSP_METHODS[args.action]
     if not method then return nil, "action must be one of: definition, references, hover, symbols" end
     if type(args.path) ~= "string" then return nil, "path is required" end
-    local buf = buffer_of(root, args.path)
-    if not buf then return nil, args.path .. " isn't open in Neovim, so no language server has it." end
+    local buf, reason = buffer_for(agent, root, args.path)
+    if not buf then return nil, reason .. " No language server has it." end
     local get = vim.lsp.get_clients or vim.lsp.get_active_clients
     local clients = get({ bufnr = buf, method = method })
     if #clients == 0 then
@@ -245,11 +279,11 @@ local function lsp(args, root)
         local text = vim.trim(hover_text(answer.contents))
         return text ~= "" and text or "Nothing found."
     elseif args.action == "symbols" then
-        return table.concat(symbol_lines(root, path, answer, 0, {}), "\n")
+        return table.concat(symbol_lines(root, absolute(root, args.path), answer, 0, {}), "\n")
     end
     local lines = {}
     for _, loc in ipairs(answer.uri and { answer } or answer) do
-        lines[#lines + 1] = location_line(root, loc)
+        lines[#lines + 1] = location_line(root, loc, agent)
     end
     if #lines > 200 then
         lines = vim.list_slice(lines, 1, 200)

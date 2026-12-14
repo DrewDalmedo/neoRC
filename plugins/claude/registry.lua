@@ -62,6 +62,7 @@ local function record_of(agent)
         dir = agent.dir,
         worktree = agent.worktree,
         branch = agent.branch,
+        repo = agent.repo,
         task = agent.task,
         session_id = agent.session.id,
     }
@@ -147,6 +148,7 @@ function M.add(opts)
         dir = opts.dir,
         worktree = opts.worktree,
         branch = opts.branch,
+        repo = opts.repo,
         task = opts.task,
         session = session,
         main = opts.main or nil,

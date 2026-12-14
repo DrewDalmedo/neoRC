@@ -30,6 +30,13 @@ M.defaults = {
     -- Where the list of agents is kept between Neovims (see registry.lua).
     -- nil: neo/claude.json in Neovim's data directory.
     agents_file = nil,
+    -- The permission mode agents started from the board begin in. They
+    -- work in a worktree of their own, so "acceptEdits" lets them edit
+    -- there freely and still ask before running commands.
+    board_mode = "acceptEdits",
+    -- How many agents may be working at once before the board refuses to
+    -- start another.
+    max_agents = 4,
 }
 
 M.options = nil
@@ -70,6 +77,8 @@ local function check(opts)
         assert(type(opts.prompts) == "string", "prompts: a directory")
         assert(type(opts.anchors) == "boolean", "anchors: true or false")
         assert(type(opts.tools) == "boolean", "tools: true or false")
+        assert(type(opts.board_mode) == "string", "board_mode: a string")
+        assert(type(opts.max_agents) == "number" and opts.max_agents >= 1, "max_agents: a number")
     end)
     if not ok then
         error("claude: bad option " .. tostring(err):gsub("^.-:%d+: ", ""), 0)

@@ -113,7 +113,7 @@ return function(t)
         t.eq("lsp: a bad action says which there are", call("lsp", { action = "rename", path = "src/a.lua" })[2],
             "action must be one of: definition, references, hover, symbols")
         t.eq("lsp: a file that isn't open", call("lsp", { action = "symbols", path = "c.lua" })[2],
-            "c.lua isn't open in Neovim, so no language server has it.")
+            "c.lua isn't open in Neovim. No language server has it.")
         t.eq("an unknown tool", call("nope")[2], "no such tool: nope")
         t.eq("all five may run without asking", c.lua("return mcp.allowed()"), {
             "mcp__neovim__buffers", "mcp__neovim__buffer", "mcp__neovim__diagnostics", "mcp__neovim__lsp", "mcp__neovim__quickfix",

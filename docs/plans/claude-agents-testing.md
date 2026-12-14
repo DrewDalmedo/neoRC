@@ -126,3 +126,36 @@ Not checked:
 - The four writing tools against the real CLI. They are tested through the shim with the test playing Claude Code, including `ask` waiting for an answer, but real Claude hasn't called them here.
 - How long Claude Code will wait on `ask` before it gives up on the tool call.
 - Two Neovims writing the saved agent list at once. The last one to write wins for an agent they share.
+
+## Phase 6: worktrees and the dispatch board
+
+Built: `worktree.lua`, `board.lua`, `:Claude board`, `<leader>kb`, the `board_mode` and `max_agents` options, and the worktree handling in the editor tools (choice 15). Docs: [The dispatch board](../plugins/claude.md#the-dispatch-board).
+
+Checked against the real CLI (2.1.346): two agents started from one board save, in two worktrees of a small repository, each given a different function to add to the same file. Both finished in `acceptEdits` without asking, each worktree had only its own function, and the repository's own checkout was unchanged. Each cost under half a cent on the smallest model.
+
+Try:
+
+1. In a repository, `<leader>kb`, type two or three real tasks, `:w`, read what it will do, `y`.
+2. Watch the states change in front of the lines while you work elsewhere. Answer what they ask from `<leader>kq`.
+3. Change one agent's task text and `:w`: it should get the new text as a follow-up, in the same conversation.
+4. `gw` on a line, and look at the agent's changes in Keel. `<CR>` on a line for its transcript, then `:Claude changes` there.
+5. Delete a line and `:w`. The agent stops and its worktree stays.
+6. Quit and restart Neovim, then `<leader>kb`: the agents should be listed as `[stopped]`, and changing a task should pick one up.
+
+Decide:
+
+- Whether `acceptEdits` is the right starting mode, and whether four at once is the right limit. Both are options.
+- Whether agents should each start from `HEAD` (they do) or from a branch you name.
+
+Differs from the plan:
+
+- Outside a Git repository the board refuses to start an agent, where the plan had agents sharing the directory. Choice 2 allows one agent per directory without a worktree, and that one is `:Claude` itself.
+- Saving always asks first, for starts and follow-ups as well as stops, since each costs money or throws something away.
+- The state column is inline virtual text, and new lines show `[new]` until saved.
+- Nothing removes a worktree yet. That is phase 7's "finishing an agent". `worktree.remove` exists and is tested, but no command calls it.
+
+Not checked:
+
+- More than two real agents at once, and what your machine and your rate limits do with four.
+- A repository with submodules, or one where `git worktree add` needs setup afterwards (dependencies to install, build directories).
+- Windows: long worktree paths, and `git worktree` there.

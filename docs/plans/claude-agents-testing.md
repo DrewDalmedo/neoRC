@@ -243,3 +243,21 @@ Not checked: Windows and macOS; a wiki kept outside Neovim's data directory; two
 ## After merging main
 
 Harbor's suite has two failing checks on Neovim 0.13.0 (":e dir opens a listing" and "the plain directory buffer is gone"). They fail the same way on main alone, so they aren't from this branch, and they pass on 0.10.4. Harbor wasn't changed here.
+
+## Windows: fixes after the first run
+
+Drew ran everything on Windows (Claude Code 2.1.347, Git 2.56, Neovim 0.12.6) at `5473b8d`. Four things came out of it and are changed, none of them run on Windows since:
+
+1. **Finishing an agent** failed with "Permission denied": the worktree was removed while the agent's Claude Code was still running in it. Now the process is stopped and waited for, tab pages and windows inside the worktree are moved to the repository, and the removal is tried again a few times. An empty folder left by an earlier failed finish is cleaned up when you finish again.
+2. **Long paths**: the plugin's Git calls pass `core.longpaths=true`, and a worktree agent's Claude Code gets it through its environment. A failed `git worktree add` now removes the branch it made, so the same task can be tried again, and "Filename too long" comes with a hint.
+3. **Test timing**: the board tests wait for the confirm window or the message, not 20 ms.
+4. **Test paths**: the `makeprg` test uses real directories, the wiki tasks test compares paths in one form, and the wiki's rename test leaves a directory before renaming it. `makeprg` directories are matched without regard to case on Windows.
+
+Retest on Windows:
+
+1. `nvim --headless --clean -l plugins/claude/test.lua` and the wiki's `test.lua`: the seven failures should be gone.
+2. Start a board agent, let it finish a turn, then `gf` with each of keep, discard and merge, with the agent idle (its process alive). Try once with `gw` open in another tab page.
+3. If the empty folder from the earlier failed finish is still there with its agent on the board, `gf` on it again.
+4. With `core.longpaths` unset, start an agent in the repository with the near-260-character path. It should now work; if it doesn't, check that no `claude/<name>` branch is left and that trying again gives the same message, not "branch already exists".
+
+Not changed: Neovim started from Git Bash breaks `:make`. The plugin page says so.

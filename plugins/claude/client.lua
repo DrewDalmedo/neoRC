@@ -142,10 +142,28 @@ function M.decode(line)
     return nil
 end
 
---- opts: argv, cwd, on_message, on_exit. Returns the process, or nil and
---- an error.
+--- env with what makes Git for Windows accept paths over 260 characters
+--- added, for every git the process runs: an agent in a worktree has
+--- paths longer than the repository's own. Git reads GIT_CONFIG_COUNT
+--- and the numbered keys and values after it; ones already set are kept.
+function M.long_path_env(env)
+    local out = vim.deepcopy(env or {})
+    local count = tonumber(out.GIT_CONFIG_COUNT or vim.env.GIT_CONFIG_COUNT) or 0
+    out["GIT_CONFIG_KEY_" .. count] = "core.longpaths"
+    out["GIT_CONFIG_VALUE_" .. count] = "true"
+    out.GIT_CONFIG_COUNT = tostring(count + 1)
+    return out
+end
+
+-- How long proc.stop(callback) waits for the process to go before it
+-- calls back anyway.
+M.STOP_TIMEOUT = 5000
+
+--- opts: argv, cwd, env, on_message, on_exit. Returns the process, or
+--- nil and an error.
 function M.start(opts)
     local proc = { running = true }
+    local stopped = {}
     local stderr = {}
     local feed = M.splitter(function(line)
         local msg = M.decode(line)
@@ -164,11 +182,15 @@ function M.start(opts)
 
     local ok, id = pcall(vim.fn.jobstart, opts.argv, {
         cwd = opts.cwd,
+        env = opts.env,
         on_stdout = function(_, data) feed(data) end,
         on_stderr = function(_, data) keep_stderr(data) end,
         on_exit = function(_, code)
             proc.running = false
             opts.on_exit(code, stderr)
+            local waiting = stopped
+            stopped = {}
+            for _, callback in ipairs(waiting) do callback() end
         end,
     })
     if not ok or type(id) ~= "number" or id <= 0 then
@@ -181,8 +203,24 @@ function M.start(opts)
         return pcall(vim.fn.chansend, id, vim.json.encode(msg) .. "\n")
     end
 
-    function proc.stop()
-        if not proc.running then return end
+    -- callback, when given, is called once the process has gone (or
+    -- after M.STOP_TIMEOUT if it won't): on Windows nothing can remove
+    -- the directory a running process is in.
+    function proc.stop(callback)
+        if not proc.running then
+            if callback then vim.schedule(callback) end
+            return
+        end
+        if callback then
+            local called = false
+            local function once()
+                if called then return end
+                called = true
+                callback()
+            end
+            stopped[#stopped + 1] = once
+            vim.defer_fn(once, M.STOP_TIMEOUT)
+        end
         pcall(vim.fn.chanclose, id, "stdin")
         pcall(vim.fn.jobstop, id)
     end

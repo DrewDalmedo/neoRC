@@ -159,7 +159,7 @@ claude = {
 },
 ```
 
-`:make` blocks Neovim while it runs, as it always does. Interrupting the turn (`<C-c>`, `:Claude stop`) ends the loop, and so does `:Claude fix stop` once the running turn is over. The loop runs in the working directory's own conversation, not in a board agent's.
+`:make` blocks Neovim while it runs, as it always does. It goes through Neovim's `'shell'`: on Windows, a Neovim started from Git Bash has shell settings that break `:make`, so start it from PowerShell or `cmd.exe`, or set `'shell'` yourself. Interrupting the turn (`<C-c>`, `:Claude stop`) ends the loop, and so does `:Claude fix stop` once the running turn is over. The loop runs in the working directory's own conversation, not in a board agent's.
 
 ## Earlier conversations
 
@@ -270,6 +270,8 @@ Each board agent works in its own Git worktree, on its own branch, so agents nev
 
 Worktrees live beside the repository, not inside it, so file search and grep don't find every agent's copy. The working directory has to be in a Git repository to start a board agent.
 
+On Windows a worktree's paths are longer than the repository's own, and Git refuses paths over 260 characters unless `core.longpaths` is set. The plugin's own Git calls and the agent's Claude Code allow long paths, but Keel and your terminal use your Git settings, so `git config --global core.longpaths true` is worth setting. A worktree that can't be made leaves no branch or directory behind.
+
 Deleting an agent's line from the board leaves its worktree and branch. [Finishing the agent](#finishing-an-agent) removes them.
 
 An agent in a worktree asks the [editor tools](#editor-tools) about its own copy of a file, which Neovim hasn't opened. For diagnostics and the language server, your copy of the same file answers while the two are identical. Once they differ, the tool says so and doesn't answer.
@@ -338,7 +340,7 @@ Agents in your own directory get no checkpoints, since those would be commits on
 | Keep | Only the worktree is removed. The branch `claude/<name>` stays |
 | Discard | The worktree and the branch are removed |
 
-Every choice stops the agent and takes it off the board. Merge and cherry-pick remove the worktree and the branch once the work is in. If Git refuses or stops, because of a conflict or because your own uncommitted changes are in the way, nothing of the agent's is removed and Git's message is shown. A conflict is left in your working tree as Git left it, for you to resolve or to back out of (`git reset --merge`, or `git cherry-pick --abort`); then finish the agent again.
+Every choice stops the agent's Claude Code, waits for it to exit, moves any tab page or window of yours out of the worktree, and takes the agent off the board. Merge and cherry-pick remove the worktree and the branch once the work is in. If Git refuses or stops, because of a conflict or because your own uncommitted changes are in the way, nothing of the agent's is removed and Git's message is shown. A conflict is left in your working tree as Git left it, for you to resolve or to back out of (`git reset --merge`, or `git cherry-pick --abort`); then finish the agent again.
 
 ## The permission queue
 

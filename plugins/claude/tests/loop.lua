@@ -9,9 +9,20 @@ return function(t)
     -- Options.
     config.setup({ makeprg = "ninja" })
     t.eq("a makeprg string is every project's", loop.makeprg("/work/app"), "ninja")
-    config.setup({ makeprg = { ["/work"] = "make all", ["/work/app"] = "cargo build" } })
-    t.eq("a makeprg table gives the deepest directory's", { loop.makeprg("/work/app/src"), loop.makeprg("/work/other"), loop.makeprg("/else") },
-        { "cargo build", "make all", nil })
+    -- (real directories: a path that doesn't exist has no one full form
+    -- on Windows)
+    local work = vim.fs.normalize(vim.uv.fs_realpath(t.dir()))
+    for _, dir in ipairs({ "/work/app/src", "/work/other", "/else" }) do vim.fn.mkdir(work .. dir, "p") end
+    config.setup({ makeprg = { [work .. "/work"] = "make all", [work .. "/work/app"] = "cargo build" } })
+    t.eq("a makeprg table gives the deepest directory's",
+        { loop.makeprg(work .. "/work/app/src"), loop.makeprg(work .. "/work/other"), loop.makeprg(work .. "/else") or "none" },
+        { "cargo build", "make all", "none" })
+    local ignore = loop.ignore_case
+    loop.ignore_case = false
+    local exact = loop.makeprg(work .. "/WORK/other") or "none"
+    loop.ignore_case = true
+    t.eq("directories are matched without regard to case where the system does", { exact, loop.makeprg(work .. "/WORK/other") }, { "none", "make all" })
+    loop.ignore_case = ignore
     config.setup({})
     t.eq("without the option, Neovim's own makeprg stays", loop.makeprg("/work/app"), nil)
     t.eq("bad options are refused", {
@@ -62,7 +73,7 @@ return function(t)
     t.child(function(c)
         local project = t.dir() .. "/proj"
         vim.fn.mkdir(project, "p")
-        project = vim.uv.fs_realpath(project)
+        project = vim.fs.normalize(vim.uv.fs_realpath(project))
         vim.fn.writefile({ "x" }, project .. "/a.lua")
         -- Fails with one error fewer each time the "fixed" file gains a line.
         vim.fn.writefile({

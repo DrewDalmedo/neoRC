@@ -120,6 +120,65 @@ return function(t)
         { ok, err:find("nothing of the agent's was removed", 1, true) ~= nil, vim.fn.isdirectory(agent.worktree), registry.get(agent.id) ~= nil },
         { nil, true, 1, true })
     registry.reset()
+
+    -- What Windows needs: a failed add leaves nothing, a removal that
+    -- failed half way can be finished, and nothing stays in the worktree.
+    local blocked = repo()
+    vim.fn.writefile({ "in the way" }, blocked .. "-claude")
+    local made, why = wait(function(done) worktree.create(blocked, "stuck", done) end)
+    t.eq("a worktree that can't be made leaves no branch behind", { made, type(why), git(blocked, "branch", "--list", "claude/stuck") }, { nil, "string", "" })
+    vim.fn.delete(blocked .. "-claude")
+    made = wait(function(done) worktree.create(blocked, "stuck", done) end)
+    t.eq("so the same task can be tried again", made and made.branch, "claude/stuck")
+    git(blocked, "branch", "claude/taken")
+    local _, taken_why = wait(function(done) worktree.create(blocked, "taken", done) end)
+    t.eq("one an earlier agent left is kept too, with how to remove it",
+        { taken_why:find("git branch -D claude/taken", 1, true) ~= nil, git(blocked, "branch", "--list", "claude/taken") ~= "" }, { true, true })
+
+    local half = agent_in(blocked, "half")
+    edit(half.worktree .. "/b.lua", { [1] = "half" })
+    wait(function(done) take.checkpoint(half, "work", done) end)
+    -- (what git leaves on Windows when the directory was in use)
+    for _, name in ipairs(vim.fn.readdir(half.worktree)) do vim.fn.delete(half.worktree .. "/" .. name, "rf") end
+    t.ok("a directory without its .git is a leftover", worktree.leftover(half.worktree))
+    t.eq("finishing again after a removal that failed half way works", {
+        { wait(function(done) take.finish_as(half, "keep", done) end) },
+        vim.fn.isdirectory(half.worktree), git(blocked, "worktree", "list"):find("half", 1, true), git(blocked, "show", "claude/half:b.lua"),
+    }, { { true, "kept the branch claude/half" }, 0, nil, "half" })
+
+    local inside = agent_in(blocked, "inside")
+    vim.cmd("tabnew")
+    vim.cmd("tcd " .. vim.fn.fnameescape(inside.worktree))
+    vim.cmd("split")
+    vim.cmd("lcd " .. vim.fn.fnameescape(inside.worktree))
+    take.leave(inside.worktree, blocked)
+    t.eq("a tab page and a window in the worktree are moved to the repository",
+        { vim.fs.normalize(vim.fn.getcwd(-1, 0)), vim.fs.normalize(vim.fn.getcwd(0, 0)) }, { blocked, blocked })
+    vim.cmd("silent! tabclose!")
+
+    local client = require("neo.plugins.claude.client")
+    local fake = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h") .. "/fake/claude.lua"
+    local exited, told
+    local proc = client.start({
+        argv = { vim.v.progpath, "--headless", "--clean", "-l", fake }, cwd = blocked,
+        on_message = function() end, on_exit = function() exited = true end,
+    })
+    proc.stop(function() told = { exited, proc.running } end)
+    vim.wait(10000, function() return told ~= nil end, 10)
+    t.eq("stop calls back once the process has gone", told, { true, false })
+    told = nil
+    proc.stop(function() told = true end)
+    vim.wait(1000, function() return told end, 10)
+    t.ok("and at once for one that already has", told)
+    local saved_count = vim.env.GIT_CONFIG_COUNT
+    vim.env.GIT_CONFIG_COUNT = nil
+    t.eq("long paths are allowed through git's environment", client.long_path_env(),
+        { GIT_CONFIG_COUNT = "1", GIT_CONFIG_KEY_0 = "core.longpaths", GIT_CONFIG_VALUE_0 = "true" })
+    vim.env.GIT_CONFIG_COUNT = "2"
+    t.eq("after any settings already passed that way", client.long_path_env({ X = "1" }),
+        { X = "1", GIT_CONFIG_COUNT = "3", GIT_CONFIG_KEY_2 = "core.longpaths", GIT_CONFIG_VALUE_2 = "true" })
+    vim.env.GIT_CONFIG_COUNT = saved_count
+    registry.reset()
     config.setup({})
 
     -- The view, with keys.
@@ -169,9 +228,20 @@ return function(t)
             { { "take" }, { "findings", "finish", "fix" }, { "rewind" } })
 
         -- Finishing from the view.
+        c.lua("_G.agent_proc = require('neo.plugins.claude.board').agents()[1].session.proc")
+        -- (a tab page in the worktree, as gw on the board makes)
+        c.lua("vim.cmd('tabnew') vim.cmd('tcd ' .. vim.fn.fnameescape(...)) vim.cmd('tabprevious')", wt)
         c.lua("vim.ui.select = function(items, _, done) done(items[3]) end")
         c.keys("gf")
         c.wait("return #require('neo.plugins.claude.board').agents() == 0")
+        t.ok("the agent's Claude Code is stopped before its worktree goes", c.lua("return _G.agent_proc.running") == false)
+        t.eq("and no tab page is left in it", c.lua([[
+            local inside = 0
+            for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+                if vim.fn.getcwd(-1, vim.api.nvim_tabpage_get_number(tab)):find("-claude", 1, true) then inside = inside + 1 end
+            end
+            return inside
+        ]]), 0)
         t.eq("gf asks how, and keep leaves the branch without the worktree",
             { vim.fn.isdirectory(wt), git(project, "branch", "--list", "claude/fix") ~= "", c.lua("return notes[#notes]") },
             { 0, true, "claude: kept the branch claude/fix" })

@@ -27,7 +27,7 @@ return function(t)
 
     t.child(function(c)
         local tmp = t.dir()
-        tmp = vim.uv.fs_realpath(tmp)
+        local function same(path) return vim.fs.normalize(path) end
         local project = tmp .. "/Code/alpha"
         vim.fn.mkdir(project, "p")
         vim.fn.mkdir(tmp .. "/loose", "p")
@@ -78,7 +78,7 @@ return function(t)
             end
         ]])
         t.eq("the checkbox becomes an agent in a worktree of the page's project, whatever the working directory",
-            { agent[1], agent[2], agent[3], agent[4] }, { "say-hello-to", "claude/say-hello-to", project, "Say hello to the world" })
+            { agent[1], agent[2], same(agent[3]), agent[4] }, { "say-hello-to", "claude/say-hello-to", project, "Say hello to the world" })
         t.ok("sent the task with the page under it", agent[5]:find("^Say hello to the world\n\nThis task is a checkbox on the wiki page of the project Code/alpha")
             and agent[5]:find("- [x] Old thing", 1, true))
         local today = os.date("%Y-%m-%d")
@@ -90,7 +90,7 @@ return function(t)
             "- [x] Old thing", "plain",
         }, false })
         local saved = vim.json.decode(table.concat(vim.fn.readfile(tmp .. "/agents.json"), "\n"))
-        t.eq("the agent's record keeps where it came from", { saved.agents[1].wiki.file, saved.agents[1].wiki.noted }, { file, true })
+        t.eq("the agent's record keeps where it came from", { same(saved.agents[1].wiki.file), saved.agents[1].wiki.noted }, { file, true })
 
         -- A page with unsaved edits is changed but not written, and a
         -- page that isn't open is changed on disk.

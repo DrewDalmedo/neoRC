@@ -18,8 +18,13 @@ local function notify(message, level)
     vim.notify("claude: " .. message, level or vim.log.levels.INFO)
 end
 
+-- Whether directories are compared without regard to case, as Windows
+-- names them.
+M.ignore_case = vim.fn.has("win32") == 1
+
 local function plain(path)
-    return (vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(path), ":p")):gsub("(.)/$", "%1"))
+    path = vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(path), ":p")):gsub("(.)/$", "%1")
+    return M.ignore_case and path:lower() or path
 end
 
 --- The makeprg option's command for `root`, or nil for Neovim's own.

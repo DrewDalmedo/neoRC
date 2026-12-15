@@ -11,12 +11,14 @@
 --
 -- Everything is git through Keel's git module, and the hunks are Keel's
 -- own parsed diffs and patches.
-local git = require("neo.plugins.keel.git")
+local keel_git = require("neo.plugins.keel.git")
 local malleable = require("neo.plugins.malleable")
 local parse = require("neo.plugins.keel.parse")
 local patch = require("neo.plugins.keel.patch")
 local registry = require("neo.plugins.claude.registry")
 local worktree = require("neo.plugins.claude.worktree")
+-- (git with long paths allowed: see worktree.lua)
+local git = worktree.git
 
 local M = {}
 
@@ -121,7 +123,7 @@ function M.rewind(agent, sha, callback)
         if result.code ~= 0 then
             callback(nil, detail(result))
         else
-            git.reload_buffers()
+            keel_git.reload_buffers()
             callback(true)
         end
     end)
@@ -331,7 +333,7 @@ local function take(state, list)
         index = index + 1
         local entry = list[index]
         if not entry then
-            git.reload_buffers()
+            keel_git.reload_buffers()
             draw(state)
             if #failed > 0 then
                 notify(("%d hunk%s didn't apply to your working tree:\n%s"):format(#failed, #failed == 1 and "" or "s",
@@ -435,29 +437,68 @@ local function run(root, args, callback)
     end)
 end
 
+--- Moves Neovim's working directories out of `dir` (to `to`): the
+--- global one, and any tab page's or window's own.
+function M.leave(dir, to)
+    local prefix = vim.fs.normalize(dir):lower() .. "/"
+    local function inside(path)
+        return (vim.fs.normalize(path):lower() .. "/"):sub(1, #prefix) == prefix
+    end
+    local here_win, here_tab = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_tabpage()
+    for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+        for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+            local nr, tabnr = vim.api.nvim_win_get_number(win), vim.api.nvim_tabpage_get_number(tab)
+            if vim.fn.haslocaldir(nr, tabnr) == 1 and inside(vim.fn.getcwd(nr, tabnr)) then
+                pcall(vim.api.nvim_win_call, win, function() vim.cmd("lcd " .. vim.fn.fnameescape(to)) end)
+            end
+        end
+        local tabnr = vim.api.nvim_tabpage_get_number(tab)
+        if vim.fn.haslocaldir(-1, tabnr) == 1 and inside(vim.fn.getcwd(-1, tabnr)) then
+            pcall(function()
+                vim.api.nvim_set_current_tabpage(tab)
+                vim.cmd("tcd " .. vim.fn.fnameescape(to))
+            end)
+        end
+    end
+    pcall(vim.api.nvim_set_current_tabpage, here_tab)
+    pcall(vim.api.nvim_set_current_win, here_win)
+    if inside(vim.fn.getcwd(-1, -1)) then pcall(vim.cmd, "cd " .. vim.fn.fnameescape(to)) end
+end
+
 --- Finishes an agent one of M.WAYS (by id). callback(true, message) or
 --- callback(nil, error). On an error nothing of the agent's is removed.
 function M.finish_as(agent, way, callback)
     local claude = require("neo.plugins.claude")
     local function remove(keep_branch, message)
-        worktree.remove(agent.repo, { path = agent.worktree, force = true }, function(ok, err)
-            if not ok and vim.fn.isdirectory(agent.worktree) == 1 then
-                callback(nil, "couldn't remove the worktree: " .. tostring(err))
-                return
-            end
-            local function done()
-                claude.drop_agent(agent)
-                git.reload_buffers()
-                callback(true, message)
-            end
-            if keep_branch then
-                done()
-            else
-                run(agent.repo, { "branch", "-D", agent.branch }, done)
-            end
+        -- The agent's Claude Code runs in the worktree, and Neovim may
+        -- have a tab page there (gw on the board): Windows removes no
+        -- directory that a process is in, so both leave it first.
+        claude.stop_agent(agent, function()
+            M.leave(agent.worktree, agent.repo)
+            worktree.remove(agent.repo, { path = agent.worktree, force = true }, function(ok, err)
+                if not ok and vim.fn.isdirectory(agent.worktree) == 1 then
+                    callback(nil, "couldn't remove the worktree: " .. tostring(err)
+                        .. "\n(is something else using that directory? Finish the agent again once it isn't)")
+                    return
+                end
+                local function done()
+                    claude.drop_agent(agent)
+                    keel_git.reload_buffers()
+                    callback(true, message)
+                end
+                if keep_branch then
+                    done()
+                else
+                    run(agent.repo, { "branch", "-D", agent.branch }, done)
+                end
+            end)
         end)
     end
-    M.checkpoint(agent, "work in progress", function(_, checkpoint_err)
+    -- (after a removal that failed half way there are no files left to
+    -- commit: the work was committed the first time)
+    local checkpoint = worktree.leftover(agent.worktree)
+        and function(_, _, done) done() end or M.checkpoint
+    checkpoint(agent, "work in progress", function(_, checkpoint_err)
         if checkpoint_err and vim.fn.isdirectory(agent.worktree or "") == 1 then
             callback(nil, "couldn't commit the agent's work: " .. checkpoint_err)
             return

@@ -84,11 +84,30 @@ local function reload_buffers()
     end)
 end
 
-local function stop(session)
+-- callback, when given, is called once the process has gone.
+local function stop(session, callback)
     local proc = session.proc
     session.proc = nil
     session.out = nil
-    if proc then proc.stop() end
+    if proc then
+        proc.stop(callback)
+    elseif callback then
+        vim.schedule(callback)
+    end
+end
+
+--- Stops an agent's Claude Code and calls back once it has exited. The
+--- agent stays listed: its next prompt starts it again.
+function M.stop_agent(agent, callback)
+    local was_busy = agent.session.busy
+    stop(agent.session, function()
+        if was_busy then
+            agent.session:exited(0, {})
+            ui.refresh(agent.session)
+        end
+        registry.touch()
+        callback()
+    end)
 end
 
 local function start(session)
@@ -116,6 +135,7 @@ local function start(session)
             budget = session.agent.worktree and options.budget or nil,
         }),
         cwd = session.cwd,
+        env = session.agent.worktree and vim.fn.has("win32") == 1 and client.long_path_env() or nil,
         on_message = function(msg)
             -- (a process that :Claude new replaced may still be talking)
             if session.proc ~= proc then return end

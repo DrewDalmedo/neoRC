@@ -84,8 +84,14 @@ function t.child(fn)
         return c.lua("return vim.fn.mode(1)")
     end
     function c.wait(code, ...)
-        local done = c.lua(("local check = function(...) %s end local args = { ... } "
-            .. "return vim.wait(15000, function() return check(unpack(args)) end, 10)"):format(code), ...)
+        -- Polled from here, one request at a time: a vim.wait inside the
+        -- child would nest in whatever the child is in the middle of (a
+        -- :w waiting on git, say), and what that leads to couldn't happen
+        -- until the wait gave up.
+        local args = { ... }
+        local done = vim.wait(15000, function()
+            return c.lua(("local check = function(...) %s end return check(...) and true or false"):format(code), unpack(args))
+        end, 10)
         if not done then error("timed out waiting for: " .. code, 2) end
         c.settle()
     end

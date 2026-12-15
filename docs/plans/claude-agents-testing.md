@@ -261,3 +261,5 @@ Retest on Windows:
 4. With `core.longpaths` unset, start an agent in the repository with the near-260-character path. It should now work; if it doesn't, check that no `claude/<name>` branch is left and that trying again gives the same message, not "branch already exists".
 
 Not changed: Neovim started from Git Bash breaks `:make`. The plugin page says so.
+
+Retested on Windows at `112c88c`: the four fixes pass with the real CLI, and the wiki suite passes. Three board waits still timed out, because the test's wait ran inside the child Neovim, nested in the `:w` that was waiting on Git, so the confirm couldn't open. The wait now polls from the test process (Drew's fix, verified on Windows from PowerShell).

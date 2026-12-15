@@ -11,4 +11,5 @@ require(prefix .. "anchor")
 require(prefix .. "wiki")
 require(prefix .. "lc")
 require(prefix .. "keel")
+require(prefix .. "claude")
 

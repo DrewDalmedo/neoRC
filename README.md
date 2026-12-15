@@ -15,6 +15,7 @@ It runs on Neovim 0.10 and later, and CI tests it on Windows, Linux, and macOS.
 | [Wiki](docs/plugins/wiki.md) | Markdown notes, with a page per project | `<C-'>` `<leader>ww` |
 | [Scope](docs/plugins/scope.md) | Fuzzy file finding and live grep | `<leader>l` `<leader>h` |
 | [lc](docs/plugins/lc.md) | Offline coding practice through lcclone | `<leader>tl` `<leader>tp` |
+| [Claude](docs/plugins/claude.md) | An experimental Claude Code client in plain buffers | `<leader>k` |
 | [Syntax](docs/plugins/syntax.md) | Declarative highlighting for languages Neovim doesn't ship | Automatic |
 | [Terminal and preview](docs/plugins/terminal-and-preview.md) | One reusable terminal, and per-filetype preview commands | `<C-CR>` `<leader>p` |
 
@@ -32,6 +33,7 @@ Optional:
 - A clipboard tool on Linux, such as `wl-clipboard` or `xclip`, for the system clipboard
 - UbuntuMono Nerd Font, the default font in Neovide and Neovim-Qt
 - lcclone, for the `lc` plugin
+- [Claude Code](https://claude.com/claude-code), for the Claude plugin
 
 ## Install
 
@@ -84,7 +86,7 @@ See [Configuration](docs/configuration.md) for every option.
 - [Installation](docs/installation.md)
 - [Keybindings and commands](docs/keybindings.md)
 - [Configuration](docs/configuration.md)
-- Plugins: [Keel](docs/plugins/keel.md), [Harbor](docs/plugins/harbor.md), [Projects](docs/plugins/projects.md), [Anchor](docs/plugins/anchor.md), [Wiki](docs/plugins/wiki.md), [Scope](docs/plugins/scope.md), [lc](docs/plugins/lc.md), [Syntax](docs/plugins/syntax.md), [Terminal and preview](docs/plugins/terminal-and-preview.md)
+- Plugins: [Keel](docs/plugins/keel.md), [Harbor](docs/plugins/harbor.md), [Projects](docs/plugins/projects.md), [Anchor](docs/plugins/anchor.md), [Wiki](docs/plugins/wiki.md), [Scope](docs/plugins/scope.md), [lc](docs/plugins/lc.md), [Claude](docs/plugins/claude.md), [Syntax](docs/plugins/syntax.md), [Terminal and preview](docs/plugins/terminal-and-preview.md)
 - [Development](docs/development.md), including architecture, tests, and versioning
 
 ## Platform notes

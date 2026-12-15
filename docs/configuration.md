@@ -26,6 +26,9 @@ return {
         cmd = "~/.local/bin/lc",
         open = "show",
     },
+    claude = {
+        model = "sonnet",
+    },
 }
 ```
 
@@ -98,6 +101,28 @@ Settings are layered in this order, with later ones winning: the defaults, this 
 The default `keys` are `add_case = "a"`, `jump = "<CR>"`, `rerun = "r"`, `cancel = "<C-c>"`, `close = "q"`, and `help = "g?"`.
 
 Compilers, language standards, and the workspace are lcclone's own settings, in `~/.config/lcclone/config`.
+
+## `claude`
+
+| Option | Default | Description |
+|---|---|---|
+| `cmd` | `"claude"` | The Claude Code command, as a string or a list. A leading `~/` expands |
+| `args` | `{}` | Extra arguments for every start, such as `{ "--add-dir", "../lib" }` |
+| `model` | None | The model, as `--model` takes it. Unset, Claude Code's own default applies |
+| `permission_mode` | None | The mode to start in, such as `"plan"` or `"acceptEdits"`. `:Claude mode` changes it |
+| `split` | `"botright vsplit"` | How the transcript window opens |
+| `prompt_height` | `8` | The height of the prompt window |
+| `prompts` | `prompts/` in Neovim's config directory | Where your prompt files for every project live |
+| `tools` | `true` | Give Claude the [editor tools](plugins/claude.md#editor-tools). `false` starts it without them |
+| `board_mode` | `"acceptEdits"` | The permission mode agents started from the [board](plugins/claude.md#the-dispatch-board) begin in |
+| `max_agents` | `4` | How many agents may be working at once before the board refuses to start another |
+| `budget` | `false` | The most a board agent may spend, in dollars, or `false` for no limit |
+| `makeprg` | `false` | What [`:Claude fix`](plugins/claude.md#the-build-loop) builds with instead of your `makeprg`: a string, or a table of directory to command |
+| `fix_rounds` | `3` | How many times `:Claude fix` sends the build's errors before it stops |
+| `agents_file` | `neo/claude.json` in Neovim's data directory | Where the list of [agents](plugins/claude.md#agents) is kept between Neovims |
+| `anchors` | `false` | Start each conversation's first prompt with the project's anchored files |
+
+See [Claude](plugins/claude.md).
 
 ## Editor options
 

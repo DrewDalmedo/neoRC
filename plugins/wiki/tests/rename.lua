@@ -233,6 +233,8 @@ return function(t)
     wiki.toggle()
 
     -- notes already under the new name: nothing is overwritten
+    -- (out of the directory first: Windows renames none that is in use)
+    H.cd(fx.tmp .. "/loose")
     vim.uv.fs_rename(fx.tmp .. "/Code/alpha2", fx.tmp .. "/Code/beta2")
     H.write(w .. "/projects/Code/beta2/index.md", { "already here" })
     H.clear_notes()

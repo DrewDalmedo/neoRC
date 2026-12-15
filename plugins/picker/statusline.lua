@@ -42,6 +42,7 @@ local BUILTIN = "%<%f %h%w%m%r%=%-14.(%l,%c%V%) %P"
 
 local namer = nil
 local slotter = nil
+local noter = nil
 local labelers = {}
 -- Project names by working directory: the namer can walk the tracked
 -- directories, and the statusline is drawn on every cursor move. "" marks
@@ -66,6 +67,13 @@ end
 -- cheap.
 function M.set_slotter(fn)
     slotter = fn
+end
+
+-- fn() returns text to show after the file's name in every window, or nil
+-- for none: something worth seeing wherever you are (the claude plugin's
+-- "2 need you"). Asked on every redraw, so it has to be cheap.
+function M.set_noter(fn)
+    noter = fn
 end
 
 -- fn(path) gets a buffer's file (absolute) and returns what to show for
@@ -172,10 +180,15 @@ function M.file(cut)
     local ok, slot = pcall(M.slot)
     local prefix = ok and slot and escape("[" .. slot .. "] ") or ""
     if cut then prefix = prefix .. "%<" end
+    local note = ""
+    if noter then
+        local noted, text = pcall(noter)
+        if noted and type(text) == "string" and text ~= "" then note = escape("  " .. text) end
+    end
     local label
     ok, label = pcall(M.label)
-    if not ok or not label then return prefix .. "%f" end
-    return prefix .. escape(label)
+    if not ok or not label then return prefix .. "%f" .. note end
+    return prefix .. escape(label) .. note
 end
 
 -- Put M.file() in place of %f in the global 'statusline', taking over a %<

@@ -7,7 +7,7 @@ init.lua            Load order: plugins, options, autocmds, keybinds, GUI
 options.lua         Editor options
 autocmds.lua        Global autocommands
 keybinds/           Global keymaps, one file per area
-graphical/          Neovide and Neovim-Qt settings
+graphical/          Neovide, neoGUI, and Neovim-Qt settings
 plugins/
   picker/           Shared fuzzy picker and statusline
   malleable/        Shared core for rendered and editable buffers

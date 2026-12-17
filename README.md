@@ -30,7 +30,7 @@ Optional:
 - [ripgrep](https://github.com/BurntSushi/ripgrep), for faster live grep
 - [pandoc](https://pandoc.org), for exporting wiki pages, and [Typst](https://typst.app) or a LaTeX engine for PDFs
 - A clipboard tool on Linux, such as `wl-clipboard` or `xclip`, for the system clipboard
-- UbuntuMono Nerd Font, the default font in Neovide and Neovim-Qt
+- UbuntuMono Nerd Font, the default font in Neovide, neoGUI, and Neovim-Qt
 - lcclone, for the `lc` plugin
 
 ## Install

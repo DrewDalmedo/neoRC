@@ -19,6 +19,11 @@ function M.setup()
     if vim.g.neovide then
         require("neo.graphical.neovide")
     end
+
+    -- neoGUI sets vim.g.neogui before the config is read
+    if vim.g.neogui then
+        require("neo.graphical.neogui")
+    end
 end
 
 return M

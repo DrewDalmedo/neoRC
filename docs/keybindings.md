@@ -65,6 +65,14 @@ These exist only when the [lc](plugins/lc.md) plugin is active.
 | `<C-->` | Normal, Visual | Zoom out |
 | `<C-0>` | Normal, Visual | Reset zoom |
 
+## neoGUI
+
+| Key | Mode | Action |
+|---|---|---|
+| `<C-=>` | Normal, Visual | Zoom in |
+| `<C-->` | Normal, Visual | Zoom out |
+| `<C-0>` | Normal, Visual | Reset zoom |
+
 ## Commands
 
 | Command | Action |

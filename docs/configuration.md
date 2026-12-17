@@ -33,7 +33,7 @@ Every section is optional.
 
 ## `graphical`
 
-These apply in GUIs such as Neovide and Neovim-Qt.
+These apply in GUIs such as Neovide, neoGUI, and Neovim-Qt.
 
 | Option | Default | Description |
 |---|---|---|

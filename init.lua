@@ -1,5 +1,9 @@
 vim.g.mapleader = " "
 
+-- This checkout on 'runtimepath', so :help finds doc/ (:help neo-lsp).
+-- It has no plugin/ or ftplugin/ of its own for Neovim to load from it.
+vim.opt.runtimepath:append(vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))))
+
 require("neo.plugins.picker").setup()
 require("neo.plugins.scope").setup()
 require("neo.plugins.projects").setup()

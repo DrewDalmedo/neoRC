@@ -23,6 +23,7 @@ plugins/
   glacier/          Terminal
   preview/          Per-filetype preview commands
 docs/               This documentation
+doc/                Vim :help files, and their tags
 .github/            CI workflow and test runner
 ```
 
@@ -35,6 +36,7 @@ Each plugin is `plugins/<name>/init.lua` with a `setup()`, called from the root 
 - Use `jobstart` when a process's full output matters. On Neovim 0.10, `vim.system` can lose the end of it.
 - Use extmarks rather than `:syn` rules from a `FileType` autocmd, because Neovim's syntax setup clears those.
 - Never commit `overrides.lua`.
+- After changing a file in `doc/`, run `nvim --headless --clean +"helptags doc" +q` and commit `doc/tags`. The root `init.lua` puts this checkout on `runtimepath`, which is how `:help` finds them.
 
 ## Picker
 

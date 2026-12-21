@@ -2,6 +2,8 @@
 
 Language servers for Python and C, through Neovim's built-in LSP client. Open a `.py`, `.c`, or `.h` file and the server starts on its own. Nothing to set up beyond installing a server.
 
+Forgot a key? `:help neo-lsp` opens the same reference inside Neovim, keys first. Tags such as `:help neo-lsp-grr` or `:help :Lsp-restart` jump straight to one entry.
+
 ## Servers
 
 | Language | Filetypes | Servers, in the order they're tried |

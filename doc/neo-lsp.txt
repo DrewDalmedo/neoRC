@@ -1,0 +1,173 @@
+*neo-lsp.txt*        Language servers for Python and C
+
+                                                        *neo-lsp*
+neo's LSP plugin starts Neovim's built-in LSP client for Python and C when
+a file of either opens. Works on Neovim 0.10 and later.
+
+1. Keys                                  |neo-lsp-keys|
+2. Commands                              |neo-lsp-commands|
+3. Settings                              |neo-lsp-settings|
+4. Servers                               |neo-lsp-servers|
+
+==============================================================================
+1. Keys                                                 *neo-lsp-keys*
+
+These are buffer-local, set once a server attaches to the buffer. They
+match Neovim 0.11's own LSP keys, so they work the same on 0.10.
+
+  Key       Mode            Action ~
+  gd        Normal          Go to the definition         *neo-lsp-gd*
+  gD        Normal          Go to the declaration        *neo-lsp-gD*
+  K         Normal          Hover documentation          *neo-lsp-K*
+  grr       Normal          List references              *neo-lsp-grr*
+  gri       Normal          List implementations         *neo-lsp-gri*
+  grt       Normal          Go to the type definition    *neo-lsp-grt*
+  grn       Normal          Rename the symbol            *neo-lsp-grn*
+  gra       Normal, Visual  Code actions                 *neo-lsp-gra*
+  grf       Normal          Format the buffer            *neo-lsp-grf*
+  gO        Normal          List the document's symbols  *neo-lsp-gO*
+  CTRL-S    Insert          Signature help               *neo-lsp-CTRL-S*
+
+Neovim's own diagnostic keys work in every buffer:
+
+  [d        Previous diagnostic
+  ]d        Next diagnostic
+  CTRL-W d  Show the diagnostic under the cursor in a float
+
+|gq| formats a range through the server.
+
+Completion: on Neovim 0.11 and later it pops up as you type after ".",
+"->" or "::". |i_CTRL-X_CTRL-O| asks for it anywhere, and is the way to
+complete on 0.10.
+
+Each key can be changed or turned off with the "keys" setting, see
+|neo-lsp-settings|.
+
+==============================================================================
+2. Commands                                             *neo-lsp-commands*
+
+                                                        *:Lsp*
+:Lsp [command]          Manage the language servers. <Tab> completes the
+                        command. Without one, it is ":Lsp info".
+
+:Lsp info                                               *:Lsp-info*
+                        List the servers, the command each found (or
+                        what it tried), and the servers running, marking
+                        those attached to this buffer.
+
+:Lsp start                                              *:Lsp-start*
+                        Start the current buffer's servers.
+
+:Lsp stop                                               *:Lsp-stop*
+                        Stop the current buffer's servers.
+
+:Lsp restart                                            *:Lsp-restart*
+                        Stop them and start them again for every buffer
+                        they served.
+
+:Lsp format                                             *:Lsp-format*
+                        Format the buffer through its server.
+
+:Lsp log                                                *:Lsp-log*
+                        Open the LSP log in a new tab.
+
+:checkhealth neo.plugins.lsp                            *neo-lsp-health*
+                        Show which servers are installed.
+
+==============================================================================
+3. Settings                                             *neo-lsp-settings*
+
+Settings go in the "lsp" section of lua/neo/overrides.lua, which Git
+ignores. Layers apply in this order, later ones winning: the defaults,
+overrides.lua, then require("neo.plugins.lsp").setup(opts). >lua
+    return {
+        lsp = {
+            format_on_save = true,
+            servers = {
+                python = { cmd = { "pylsp" } },
+                c = false,
+                rust = {
+                    filetypes = { "rust" },
+                    cmd = { "rust-analyzer" },
+                    root_markers = { "Cargo.toml", ".git" },
+                },
+            },
+            keys = { references = "gr", format = false },
+        },
+    }
+<
+  Option          Default   Description ~
+  enabled         true      false starts no servers
+  servers         Python, C Servers to change, add or turn off, see below
+  keys            see below Buffer-local keys; false turns one off
+  format_on_save  false     Format a buffer through its server on write
+  autocomplete    true      Complete as you type (Neovim 0.11 and later)
+  inlay_hints     false     Show inlay hints where the server has them
+  diagnostics     see below Passed to |vim.diagnostic.config()|, or
+                            false to leave it alone
+  notify_missing  true      Say once a session when a filetype's server
+                            isn't installed
+
+The default "diagnostics" shows virtual text, sorts by severity, and uses
+rounded floats that name the source.
+
+The "keys" names and defaults: >lua
+    definition = "gd",        declaration = "gD",
+    hover = "K",              references = "grr",
+    implementation = "gri",   type_definition = "grt",
+    rename = "grn",           code_action = "gra",
+    format = "grf",           document_symbols = "gO",
+    signature_help = "<C-s>",
+<
+                                                *neo-lsp-server-fields*
+"servers" is keyed by name. false turns one off. A server's fields:
+
+  filetypes     The filetypes it starts for
+  cmd           The command, as a list such as { "pylsp" }. Replaces cmds
+  cmds          Commands to try in order; the first installed wins
+  root_markers  Files or directories that mark a project's root
+  settings      Server settings, sent as workspace/configuration
+  init_options  Options sent when the server starts
+
+Lists you set replace the default's; "settings" and "init_options" merge
+into it. To make pyright strict: >lua
+    lsp = { servers = { python = {
+        settings = { python = { analysis = { typeCheckingMode = "strict" } } },
+    } } }
+<
+==============================================================================
+4. Servers                                              *neo-lsp-servers*
+
+For each filetype, the first command whose program is installed wins:
+
+  Python (python)                                       *neo-lsp-python*
+    1. basedpyright-langserver --stdio   pip install basedpyright
+    2. pyright-langserver --stdio        npm install -g pyright
+    3. pylsp                             pip install python-lsp-server
+    4. jedi-language-server              pip install jedi-language-server
+
+  C (c, cpp, objc, objcpp, cuda)                        *neo-lsp-c*
+    clangd       from LLVM, or apt install clangd, brew install llvm,
+                 winget install LLVM.LLVM
+
+                                                        *neo-lsp-root*
+One server runs per project. The root is the nearest directory, going up
+from the file, that holds one of the markers; without one, it's the
+file's own directory.
+
+  Python  pyproject.toml, setup.py, setup.cfg, requirements.txt, Pipfile,
+          pyrightconfig.json, .git
+  C       .clangd, .clang-tidy, .clang-format, compile_commands.json,
+          compile_flags.txt, configure.ac, .git
+
+Pyright uses the activated virtual environment ($VIRTUAL_ENV), else a
+.venv or venv directory at the root.
+
+clangd needs a project's build flags to find its headers: generate a
+compile_commands.json (cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON, or
+"bear -- make"), or list flags one per line in compile_flags.txt.
+
+Only buffers of real files start a server, not scratch buffers or plugin
+views.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

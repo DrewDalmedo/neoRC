@@ -311,6 +311,18 @@ check("a missing server is noted once", function()
     eq(#vim.lsp.get_clients(), 0)
 end)
 
+-- Help ------------------------------------------------------------------------
+
+check("doc/tags is current with doc/neo-lsp.txt", function()
+    local doc = root .. "/doc"
+    local d = tmpdir()
+    vim.fn.writefile(vim.fn.readfile(doc .. "/neo-lsp.txt", "b"), d .. "/neo-lsp.txt", "b")
+    vim.cmd("helptags " .. vim.fn.fnameescape(d))
+    eq(vim.fn.readfile(doc .. "/tags"), vim.fn.readfile(d .. "/tags"),
+        "run :helptags doc and commit doc/tags")
+    vim.fn.delete(d, "rf")
+end)
+
 -- Real servers, where installed ---------------------------------------------
 
 local function real(name, ft_file, text)

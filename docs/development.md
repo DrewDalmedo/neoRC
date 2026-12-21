@@ -19,6 +19,7 @@ plugins/
   scope/            File finding and live grep
   lc/               lcclone integration
   syntax/           Declarative highlighting
+  vscode/           Colorschemes from VS Code's default themes
   glacier/          Terminal
   preview/          Per-filetype preview commands
 docs/               This documentation

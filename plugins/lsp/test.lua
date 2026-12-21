@@ -210,6 +210,25 @@ check("a project's .venv is its Python", function()
     vim.fn.delete(d, "rf")
 end)
 
+check("every Python server is told about the project's .venv", function()
+    local servers = require("neo.plugins.lsp.servers")
+    local d = tmpdir()
+    local saved = vim.env.VIRTUAL_ENV
+    vim.env.VIRTUAL_ENV = nil
+    local win = vim.fn.has("win32") == 1
+    write(win and d .. "/.venv/Scripts/python.exe" or d .. "/.venv/bin/python")
+    local python = servers.python_for(d)
+    local config = { root_dir = d, settings = vim.deepcopy(servers.defaults.python.settings) }
+    local params = {}
+    servers.defaults.python.before_init(params, config)
+    vim.env.VIRTUAL_ENV = saved
+    eq(config.settings.python.pythonPath, python, "pyright")
+    eq(config.settings.pylsp.plugins.jedi.environment, python, "pylsp")
+    eq(params.initializationOptions.workspace.environmentPath, python, "jedi-language-server")
+    eq(config.settings.python.analysis.autoSearchPaths, true, "the other settings stay")
+    vim.fn.delete(d, "rf")
+end)
+
 -- With a server -------------------------------------------------------------
 
 local proj = tmpdir()

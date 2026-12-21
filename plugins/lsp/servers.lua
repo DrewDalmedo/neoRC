@@ -66,15 +66,27 @@ M.defaults = {
                 },
             },
         },
-        -- Point pyright at the project's virtual environment, so its
-        -- imports resolve without a pyrightconfig.json.
-        before_init = function(_, config)
+        -- Point the server at the project's virtual environment, so what's
+        -- installed there resolves (go to a library's definitions, its
+        -- types) without activating it first: pyright and basedpyright
+        -- read python.pythonPath, pylsp its jedi environment, and
+        -- jedi-language-server an initialization option.
+        before_init = function(params, config)
             local python = M.python_for(config.root_dir)
+            if not python then return end
             -- In place: Neovim 0.10 keeps the table it was given.
-            if python and config.settings then
-                config.settings.python = config.settings.python or {}
-                config.settings.python.pythonPath = python
-            end
+            config.settings = config.settings or {}
+            local s = config.settings
+            s.python = s.python or {}
+            s.python.pythonPath = s.python.pythonPath or python
+            s.pylsp = s.pylsp or {}
+            s.pylsp.plugins = s.pylsp.plugins or {}
+            s.pylsp.plugins.jedi = s.pylsp.plugins.jedi or {}
+            s.pylsp.plugins.jedi.environment = s.pylsp.plugins.jedi.environment or python
+            params.initializationOptions = params.initializationOptions or {}
+            local init = params.initializationOptions
+            init.workspace = init.workspace or {}
+            init.workspace.environmentPath = init.workspace.environmentPath or python
         end,
         install = "npm install -g pyright, or pip install basedpyright, or pip install python-lsp-server",
     },

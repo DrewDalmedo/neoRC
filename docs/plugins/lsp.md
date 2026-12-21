@@ -31,7 +31,7 @@ One server runs per project. The root is the nearest directory, going up from th
 | Python | `pyproject.toml`, `setup.py`, `setup.cfg`, `requirements.txt`, `Pipfile`, `pyrightconfig.json`, `.git` |
 | C | `.clangd`, `.clang-tidy`, `.clang-format`, `compile_commands.json`, `compile_flags.txt`, `configure.ac`, `.git` |
 
-For Python, pyright uses the activated virtual environment (`$VIRTUAL_ENV`), or else a `.venv` or `venv` directory at the root.
+For Python, every server (pyright, basedpyright, pylsp, and jedi-language-server) uses the activated virtual environment (`$VIRTUAL_ENV`), or else a `.venv` or `venv` directory at the root. That is how `gd` reaches a class from a package installed there.
 
 clangd needs to know how a project builds to resolve its headers. Generate a `compile_commands.json` with `cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON` or [Bear](https://github.com/rizsotto/Bear) (`bear -- make`), or list flags one per line in a `compile_flags.txt`.
 

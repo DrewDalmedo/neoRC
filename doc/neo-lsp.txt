@@ -161,8 +161,10 @@ file's own directory.
   C       .clangd, .clang-tidy, .clang-format, compile_commands.json,
           compile_flags.txt, configure.ac, .git
 
-Pyright uses the activated virtual environment ($VIRTUAL_ENV), else a
-.venv or venv directory at the root.
+Every Python server (pyright, basedpyright, pylsp, jedi-language-server)
+uses the activated virtual environment ($VIRTUAL_ENV), else a .venv or
+venv directory at the root. That's how |neo-lsp-gd| reaches a class from a
+package installed there.
 
 clangd needs a project's build flags to find its headers: generate a
 compile_commands.json (cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON, or

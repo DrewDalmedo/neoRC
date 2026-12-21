@@ -10,7 +10,8 @@
 -- executable, so Python takes basedpyright, pyright, pylsp, then
 -- jedi-language-server, whichever is installed; C, C++ and Objective-C
 -- take clangd. Without one, a note says what to install, once a session.
--- Pyright is pointed at $VIRTUAL_ENV, or a .venv or venv at the root.
+-- Each Python server is pointed at $VIRTUAL_ENV, or a .venv or venv at
+-- the root, so what is installed there resolves.
 -- A command that exits before its server starts (a missing Python module,
 -- say) is reported with the command to run to see why, and the next of
 -- the server's cmds is tried. :Lsp start or restart tries it again.

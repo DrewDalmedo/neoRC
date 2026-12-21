@@ -6,6 +6,7 @@ Settings that differ between machines go in `lua/neo/overrides.lua`. Git ignores
 
 ```lua
 return {
+    colorscheme = "dark_modern",
     graphical = {
         font_family = "JetBrainsMono Nerd Font",
         font_size = 16,
@@ -30,6 +31,10 @@ return {
 ```
 
 Every section is optional.
+
+## `colorscheme`
+
+The colorscheme to start with, by the name `:colorscheme` takes. Without it Neovim's default stays. This config ships [`dark_modern` and `dark_2026`](plugins/vscode.md); any other installed colorscheme's name works too. A name that can't be loaded is reported and startup carries on.
 
 ## `graphical`
 

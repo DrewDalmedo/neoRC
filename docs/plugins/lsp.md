@@ -70,6 +70,14 @@ On Neovim 0.11 and later, completion pops up as you type after `.`, `->`, or `::
 
 `:checkhealth neo.plugins.lsp` shows which servers are installed.
 
+## When a server doesn't start
+
+1. Run `:Lsp` in a Python or C buffer. `E492: Not an editor command` means your checkout is on a branch without this plugin. `git -C ~/.config/nvim/lua/neo log -1 --oneline` shows which.
+2. `not found` means none of the commands above is on Neovim's `$PATH`. Check with `:echo exepath('pylsp')`.
+3. `stopped (exit 1) before it started` means the program is there but crashes. Run the command it names, such as `pylsp`, in a shell to see the error, or `:Lsp log`. The next installed server is tried meanwhile, and `:Lsp restart` tries the failed one again once it's fixed.
+
+Debian's `python3-pylsp` runs `/usr/bin/python3` and needs that Python's `python3-ujson` and `python3-jedi`. If `/usr/bin/python3` points at a different Python version, pylsp stops with `No module named 'ujson'`. `python3 -c 'import pylsp, ujson'` checks it.
+
 ## Options
 
 Set these in the `lsp` section of `overrides.lua`. See [Configuration](../configuration.md#lsp).

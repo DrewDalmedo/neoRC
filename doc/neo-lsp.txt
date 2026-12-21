@@ -8,6 +8,7 @@ a file of either opens. Works on Neovim 0.10 and later.
 2. Commands                              |neo-lsp-commands|
 3. Settings                              |neo-lsp-settings|
 4. Servers                               |neo-lsp-servers|
+5. When a server doesn't start           |neo-lsp-troubleshooting|
 
 ==============================================================================
 1. Keys                                                 *neo-lsp-keys*
@@ -169,5 +170,24 @@ compile_commands.json (cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON, or
 
 Only buffers of real files start a server, not scratch buffers or plugin
 views.
+
+==============================================================================
+5. When a server doesn't start                  *neo-lsp-troubleshooting*
+
+1. Run |:Lsp| in a Python or C buffer. "E492: Not an editor command" means
+   this config's checkout has no LSP plugin: it's on a branch without it.
+   Check which with "git -C ~/.config/nvim/lua/neo log -1 --oneline".
+2. "not found" means none of the commands in |neo-lsp-servers| is on
+   Neovim's $PATH. Check with ":echo exepath('pylsp')".
+3. "stopped (exit 1) before it started" means the program is there but
+   crashes. Neovim says so too ("Client python quit with exit code 1").
+   Run the command it names in a shell, such as "pylsp", to see the error;
+   |:Lsp-log| has the same. The next installed server is tried meanwhile,
+   and |:Lsp-restart| tries the failed one again once it's fixed.
+
+Debian's python3-pylsp runs /usr/bin/python3 and needs that Python's
+python3-ujson and python3-jedi. If /usr/bin/python3 was swapped for
+another version (update-alternatives, a manual install), pylsp stops with
+"No module named 'ujson'". "python3 -c 'import pylsp, ujson'" checks it.
 
  vim:tw=78:ts=8:noet:ft=help:norl:

@@ -25,7 +25,7 @@ function M.check()
         if s == false then
             health.info(name .. ": off")
         else
-            local cmd, tried = lsp.resolve_cmd(s)
+            local cmd, tried = lsp.resolve_cmd(s, name)
             local fts = table.concat(s.filetypes, ", ")
             if type(cmd) == "table" then
                 health.ok(("%s (%s): %s"):format(name, fts, table.concat(cmd, " ")))

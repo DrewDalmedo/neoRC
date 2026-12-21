@@ -311,6 +311,66 @@ check("a missing server is noted once", function()
     eq(#vim.lsp.get_clients(), 0)
 end)
 
+check("a server that dies on startup falls back to the next command", function()
+    stop_all()
+    -- A real stdio server: answers initialize and shutdown, exits on exit.
+    local d = tmpdir()
+    local script = d .. "/server.lua"
+    write(script, [[
+local function read()
+    local len
+    while true do
+        local line = io.read("*l")
+        if not line then os.exit(0) end
+        line = line:gsub("\r$", "")
+        if line == "" then break end
+        len = tonumber(line:match("^Content%-Length: (%d+)")) or len
+    end
+    return vim.json.decode(io.read(len))
+end
+local function send(msg)
+    local body = vim.json.encode(msg)
+    io.write("Content-Length: " .. #body .. "\r\n\r\n" .. body)
+    io.flush()
+end
+while true do
+    local m = read()
+    if m.method == "initialize" then
+        send({ jsonrpc = "2.0", id = m.id, result = { capabilities = { textDocumentSync = 1 } } })
+    elseif m.method == "shutdown" then
+        send({ jsonrpc = "2.0", id = m.id, result = vim.NIL })
+    elseif m.method == "exit" then
+        os.exit(0)
+    elseif m.id then
+        send({ jsonrpc = "2.0", id = m.id, result = vim.NIL })
+    end
+end
+]])
+    local notes = {}
+    local saved = vim.notify
+    vim.notify = function(msg) notes[#notes + 1] = msg end
+    lsp.setup({ diagnostics = false, servers = { python = { cmds = {
+        { vim.v.progpath, "--clean", "--headless", "-c", "cquit 3" },
+        { vim.v.progpath, "--clean", "--headless", "-l", script },
+    } } } })
+    vim.cmd.edit(vim.fn.fnameescape(proj .. "/pkg/a.py"))
+    local buf = vim.api.nvim_get_current_buf()
+    local ok = vim.wait(10000, function()
+        local c = vim.lsp.get_clients({ bufnr = buf })[1]
+        return c and c.initialized
+    end, 20)
+    vim.notify = saved
+    local text = table.concat(notes, "\n")
+    eq(ok, true, "the second command's server never started: " .. text)
+    eq(vim.lsp.get_clients({ bufnr = buf })[1].config.cmd[5], script)
+    eq(text:find("exit 3", 1, true) ~= nil, true, text)
+    eq(text:find("Trying", 1, true) ~= nil, true, text)
+    local info = table.concat(lsp.info_lines(), "\n")
+    eq(info:find("stopped (exit 3)", 1, true) ~= nil, true, info)
+    stop_all()
+    vim.fn.delete(d, "rf")
+end)
+
 -- Help ------------------------------------------------------------------------
 
 check("doc/tags is current with doc/neo-lsp.txt", function()

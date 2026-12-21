@@ -11,6 +11,9 @@
 -- jedi-language-server, whichever is installed; C, C++ and Objective-C
 -- take clangd. Without one, a note says what to install, once a session.
 -- Pyright is pointed at $VIRTUAL_ENV, or a .venv or venv at the root.
+-- A command that exits before its server starts (a missing Python module,
+-- say) is reported with the command to run to see why, and the next of
+-- the server's cmds is tried. :Lsp start or restart tries it again.
 -- Only buffers of real files start a server: not scratch or plugin views.
 --
 -- When a server attaches, these buffer-local keys appear (the same as
@@ -188,21 +191,31 @@ function M.get()
     return M.options or M.config()
 end
 
+-- Commands that exited before their server started, this session:
+-- failed[server name][the command, joined] = "exit 1". They're passed over, so the
+-- next of the server's cmds gets its turn. :Lsp start or restart clears
+-- the server's, to try again after a fix.
+local failed = {}
+
 --- The command a server would run: its cmd, or the first of its cmds whose
---- program is executable. nil, and the programs tried, when none is.
-function M.resolve_cmd(server)
+--- program is executable and, given the server's name, hasn't failed to
+--- start this session. nil, and the programs tried, when none is.
+function M.resolve_cmd(server, name)
     if type(server.cmd) == "function" then return server.cmd end
     local candidates = server.cmd and { server.cmd } or server.cmds or {}
     local tried = {}
+    local bad = name and failed[name] or {}
     for _, cmd in ipairs(candidates) do
         local prog = vim.fn.expand(cmd[1])
-        tried[#tried + 1] = cmd[1]
-        if vim.fn.executable(prog) == 1 then
+        local why = bad[table.concat(cmd, " ")]
+        tried[#tried + 1] = why and ("%s (%s)"):format(cmd[1], why) or cmd[1]
+        if not why and vim.fn.executable(prog) == 1 then
             local out = vim.deepcopy(cmd)
             -- libuv on Windows won't find a .cmd shim (npm's pyright) by
             -- its bare name.
             out[1] = windows and vim.fn.exepath(prog) or prog
-            return out
+            -- The third value is the key a failure to start is noted under.
+            return out, nil, table.concat(cmd, " ")
         end
     end
     return nil, tried
@@ -240,6 +253,42 @@ local function is_file_buffer(buf)
 end
 
 local missing_noted = {}
+-- Clients that answered initialize, and ones stopped on purpose: neither
+-- counts as a failure to start.
+local started, stopping = {}, {}
+
+-- Starts the server for every loaded file buffer of its filetypes that it
+-- isn't serving yet.
+local function attach_all(name, spec)
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.api.nvim_buf_is_loaded(b) and vim.tbl_contains(spec.filetypes, vim.bo[b].filetype) then
+            local live = vim.tbl_filter(function(c) return not is_stopped(c) end,
+                vim.lsp.get_clients({ bufnr = b, name = name }))
+            if #live == 0 then M.attach(b) end
+        end
+    end
+end
+
+-- A server that exits before it answers initialize is broken where it's
+-- installed (a missing module, a wrong interpreter). Say so, and fall
+-- back to the next command.
+local function on_exit_for(name, spec, cmd, key)
+    return function(code, signal, id)
+        if started[id] or stopping[id] or (code == 0 and (signal or 0) == 0) then return end
+        local why = code ~= 0 and ("exit " .. code) or ("signal " .. signal)
+        failed[name] = failed[name] or {}
+        failed[name][key] = why
+        vim.schedule(function()
+            local next_cmd = M.resolve_cmd(spec, name)
+            local prog = vim.fs.basename(cmd[1])
+            vim.notify(("lsp: %s stopped (%s) before it started, so %s is off. Run `%s` in a shell to see why, or :Lsp log.%s"):format(
+                prog, why, name, table.concat(cmd, " "),
+                type(next_cmd) == "table" and (" Trying " .. vim.fs.basename(next_cmd[1]) .. ".") or ""),
+                vim.log.levels.WARN)
+            if next_cmd then attach_all(name, spec) end
+        end)
+    end
+end
 
 --- Starts (or reuses) each of the buffer's servers. Returns the client ids.
 function M.attach(buf)
@@ -249,8 +298,10 @@ function M.attach(buf)
     local opts = M.get()
     for _, entry in ipairs(M.servers_for(vim.bo[buf].filetype)) do
         local s = entry.spec
-        local cmd, tried = M.resolve_cmd(s)
-        if not cmd then
+        local cmd, tried, key = M.resolve_cmd(s, entry.name)
+        if not cmd and failed[entry.name] then
+            -- Already said, when the last one failed.
+        elseif not cmd then
             if opts.notify_missing and not missing_noted[entry.name] then
                 missing_noted[entry.name] = true
                 vim.notify(("lsp: no %s language server found (tried %s)%s"):format(
@@ -267,7 +318,17 @@ function M.attach(buf)
                 before_init = s.before_init,
                 capabilities = s.capabilities,
                 on_attach = s.on_attach,
-            }, { bufnr = buf })
+                on_init = function(client) started[client.id] = true end,
+                on_exit = type(cmd) == "table" and on_exit_for(entry.name, s, cmd, key) or nil,
+            }, {
+                bufnr = buf,
+                -- The server for this root, unless it's one that just
+                -- exited (Neovim 0.10 still lists those for a moment).
+                reuse_client = function(client, config)
+                    return client.name == config.name and client.root_dir == config.root_dir
+                        and not is_stopped(client)
+                end,
+            })
             if id then ids[#ids + 1] = id end
         end
     end
@@ -335,6 +396,7 @@ function M.stop(buf)
     local served, clients = {}, vim.lsp.get_clients({ bufnr = buf })
     for _, c in ipairs(clients) do
         for b in pairs(c.attached_buffers or {}) do served[b] = true end
+        stopping[c.id] = true
         stop_client(c)
     end
     vim.wait(3000, function()
@@ -349,8 +411,16 @@ function M.stop(buf)
     return vim.tbl_keys(served)
 end
 
+-- Forgets the failures of the buffer's servers, to try their commands again.
+local function forget_failures(buf)
+    for _, entry in ipairs(M.servers_for(vim.bo[buf].filetype)) do
+        failed[entry.name] = nil
+    end
+end
+
 function M.restart(buf)
     buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
+    forget_failures(buf)
     local served = M.stop(buf)
     if #served == 0 then served = { buf } end
     -- Let the exit be processed before a new client claims the root.
@@ -370,11 +440,14 @@ function M.info_lines(buf)
         if s == false then
             lines[#lines + 1] = name .. ": off"
         else
-            local cmd, tried = M.resolve_cmd(s)
+            local cmd, tried = M.resolve_cmd(s, name)
             local what = type(cmd) == "table" and table.concat(cmd, " ")
                 or cmd and "(a function)"
-                or ("not found (tried " .. table.concat(tried, ", ") .. ")")
+                or ((failed[name] and "none usable" or "not found") .. " (tried " .. table.concat(tried, ", ") .. ")")
             lines[#lines + 1] = ("%s [%s]: %s"):format(name, table.concat(s.filetypes, ", "), what)
+            for prog, why in pairs(failed[name] or {}) do
+                lines[#lines + 1] = ("  %s stopped (%s) before it started; :Lsp restart tries it again"):format(prog, why)
+            end
         end
     end
     local clients = vim.lsp.get_clients()
@@ -392,6 +465,7 @@ end
 local COMMANDS = {
     info = function() vim.notify(table.concat(M.info_lines(), "\n"), vim.log.levels.INFO) end,
     start = function()
+        forget_failures(vim.api.nvim_get_current_buf())
         if #M.attach() == 0 then vim.notify("lsp: no server for this buffer", vim.log.levels.WARN) end
     end,
     stop = function() M.stop() end,

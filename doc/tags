@@ -26,4 +26,5 @@ neo-lsp-root	neo-lsp.txt	/*neo-lsp-root*
 neo-lsp-server-fields	neo-lsp.txt	/*neo-lsp-server-fields*
 neo-lsp-servers	neo-lsp.txt	/*neo-lsp-servers*
 neo-lsp-settings	neo-lsp.txt	/*neo-lsp-settings*
+neo-lsp-troubleshooting	neo-lsp.txt	/*neo-lsp-troubleshooting*
 neo-lsp.txt	neo-lsp.txt	/*neo-lsp.txt*

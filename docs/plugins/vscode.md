@@ -25,7 +25,7 @@ return {
 }
 ```
 
-`:colorscheme default` goes back to Neovim's colours. Both need `termguicolors`, which Neovim turns on by itself in a terminal that supports true colour, and in every GUI.
+That setting applies in a terminal and in the GUIs; without it the GUIs keep `retrobox`. `:colorscheme default` goes back to Neovim's colours. Both need `termguicolors`, which Neovim turns on by itself in a terminal that supports true colour, and in every GUI.
 
 ## What is coloured
 

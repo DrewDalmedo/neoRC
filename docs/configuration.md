@@ -34,7 +34,7 @@ Every section is optional.
 
 ## `colorscheme`
 
-The colorscheme to start with, by the name `:colorscheme` takes. Without it Neovim's default stays. This config ships [`dark_modern` and `dark_2026`](plugins/vscode.md); any other installed colorscheme's name works too. A name that can't be loaded is reported and startup carries on.
+The colorscheme to start with, by the name `:colorscheme` takes. Without it Neovim's default stays in a terminal, and the GUIs (Neovide, neoGUI, Neovim-Qt) use `retrobox`. With it, the GUIs use it too. This config ships [`dark_modern` and `dark_2026`](plugins/vscode.md); any other installed colorscheme's name works too. A name that can't be loaded is reported and startup carries on.
 
 ## `graphical`
 

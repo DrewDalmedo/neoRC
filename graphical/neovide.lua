@@ -1,5 +1,4 @@
 vim.o.background = "dark"
-vim.cmd("color retrobox")
 
 -- no animations: the cursor, scrolling, and windows jump straight to their new position
 vim.g.neovide_position_animation_length = 0

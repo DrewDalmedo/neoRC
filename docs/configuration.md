@@ -26,6 +26,9 @@ return {
         cmd = "~/.local/bin/lc",
         open = "show",
     },
+    lsp = {
+        format_on_save = true,
+    },
 }
 ```
 
@@ -98,6 +101,46 @@ Settings are layered in this order, with later ones winning: the defaults, this 
 The default `keys` are `add_case = "a"`, `jump = "<CR>"`, `rerun = "r"`, `cancel = "<C-c>"`, `close = "q"`, and `help = "g?"`.
 
 Compilers, language standards, and the workspace are lcclone's own settings, in `~/.config/lcclone/config`.
+
+## `lsp`
+
+Settings are layered in this order, with later ones winning: the defaults, this section, then `require("neo.plugins.lsp").setup(opts)`.
+
+| Option | Default | Description |
+|---|---|---|
+| `enabled` | `true` | Set to `false` to start no language servers |
+| `servers` | Python and C | Servers to change, add, or turn off. See below |
+| `keys` | See below | Keys in buffers a server attached to. Set one to `false` to disable it |
+| `format_on_save` | `false` | Format a buffer through its server when it's written |
+| `autocomplete` | `true` | Show completion as you type, on Neovim 0.11 and later |
+| `inlay_hints` | `false` | Show inlay hints, such as parameter names, where the server supports them |
+| `diagnostics` | Virtual text, sorted by severity, rounded floats | Passed to `vim.diagnostic.config`, or `false` to leave it alone |
+| `notify_missing` | `true` | Say once a session when a filetype's server isn't installed |
+
+The default `keys` are `definition = "gd"`, `declaration = "gD"`, `hover = "K"`, `references = "grr"`, `implementation = "gri"`, `type_definition = "grt"`, `rename = "grn"`, `code_action = "gra"`, `format = "grf"`, `document_symbols = "gO"`, and `signature_help = "<C-s>"`.
+
+`servers` is keyed by name. The defaults are `python` and `c`. Set one to `false` to turn it off. A server's fields:
+
+| Field | Description |
+|---|---|
+| `filetypes` | The filetypes it starts for |
+| `cmd` | The command, as a list such as `{ "pylsp" }`. Replaces `cmds` |
+| `cmds` | Commands to try in order. The first whose program is installed wins |
+| `root_markers` | Files or directories that mark a project's root |
+| `settings` | Server settings, sent as `workspace/configuration` |
+| `init_options` | Options sent when the server starts |
+
+Lists you set replace the default's, and `settings` and `init_options` merge into it. For example, to make pyright strict:
+
+```lua
+lsp = {
+    servers = {
+        python = {
+            settings = { python = { analysis = { typeCheckingMode = "strict" } } },
+        },
+    },
+}
+```
 
 ## Editor options
 

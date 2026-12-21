@@ -56,6 +56,24 @@ These exist only when the [lc](plugins/lc.md) plugin is active.
 | `<leader>tr` | Show the last result |
 | `<leader>tx` | Cancel the run |
 
+## LSP
+
+These appear in a buffer once a language server attaches. See [LSP](plugins/lsp.md).
+
+| Key | Mode | Action |
+|---|---|---|
+| `gd` | Normal | Go to the definition |
+| `gD` | Normal | Go to the declaration |
+| `K` | Normal | Hover documentation |
+| `grr` | Normal | List references |
+| `gri` | Normal | List implementations |
+| `grt` | Normal | Go to the type definition |
+| `grn` | Normal | Rename the symbol |
+| `gra` | Normal, Visual | Code actions |
+| `grf` | Normal | Format the buffer |
+| `gO` | Normal | List the document's symbols |
+| `<C-s>` | Insert | Signature help |
+
 ## Neovide
 
 | Key | Mode | Action |
@@ -96,3 +114,4 @@ These exist only when the [lc](plugins/lc.md) plugin is active.
 | `:ScopeFiles` | Find files |
 | `:ScopeGrep` | Live grep |
 | `:Lc {command}` | Run an lc command, listed on the [lc page](plugins/lc.md) |
+| `:Lsp [info\|start\|stop\|restart\|format\|log]` | Manage language servers, described on the [LSP page](plugins/lsp.md#commands) |

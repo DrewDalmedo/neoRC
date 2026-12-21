@@ -9,6 +9,7 @@ require("neo.plugins.harbor").setup()
 require("neo.plugins.syntax").setup()
 require("neo.plugins.lc").setup()
 require("neo.plugins.keel").setup()
+require("neo.plugins.lsp").setup()
 
 require("neo.options")
 require("neo.autocmds")

@@ -18,6 +18,7 @@ plugins/
   wiki/             Markdown notes and project pages
   scope/            File finding and live grep
   lc/               lcclone integration
+  lsp/              Language servers for Python and C
   syntax/           Declarative highlighting
   glacier/          Terminal
   preview/          Per-filetype preview commands

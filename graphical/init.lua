@@ -3,15 +3,21 @@ local M = {}
 M.defaults = {
     font_family = "UbuntuMono Nerd Font",
     font_size = 22,
+    colorscheme = "default",
 }
 
+-- The GUIs' colorscheme: retrobox, unless overrides.lua names one. That
+-- one is already applied by then (plugins/vscode does it at startup), so
+-- it is left as it is.
 function M.setup()
     local ok, cfg = pcall(require, "neo.overrides")
     local overrides = (ok and type(cfg) == "table") and cfg.graphical or {}
 
     local font_family = overrides.font_family or M.defaults.font_family
     local font_size = overrides.font_size or M.defaults.font_size
+    local colorscheme = overrides.colorscheme or M.defaults.colorscheme
 
+    vim.cmd("color " .. colorscheme)
     vim.opt.guifont = font_family .. ":h" .. font_size
 
     -- NOTE: Neovim-Qt is loaded on UIEnter autocmd. See comment in autocmds.lua for details.

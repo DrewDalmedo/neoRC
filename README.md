@@ -17,6 +17,7 @@ It runs on Neovim 0.10 and later, and CI tests it on Windows, Linux, and macOS.
 | [lc](docs/plugins/lc.md) | Offline coding practice through lcclone | `<leader>tl` `<leader>tp` |
 | [LSP](docs/plugins/lsp.md) | Language servers for Python (pyright) and C (clangd) | Automatic |
 | [Syntax](docs/plugins/syntax.md) | Declarative highlighting for languages Neovim doesn't ship | Automatic |
+| [VS Code colours](docs/plugins/vscode.md) | VS Code's Dark Modern and Dark 2026 themes as colorschemes | `:colorscheme dark_modern` |
 | [Terminal and preview](docs/plugins/terminal-and-preview.md) | One reusable terminal, and per-filetype preview commands | `<C-CR>` `<leader>p` |
 
 The leader key is `Space`.
@@ -86,7 +87,7 @@ See [Configuration](docs/configuration.md) for every option.
 - [Installation](docs/installation.md)
 - [Keybindings and commands](docs/keybindings.md)
 - [Configuration](docs/configuration.md)
-- Plugins: [Keel](docs/plugins/keel.md), [Harbor](docs/plugins/harbor.md), [Projects](docs/plugins/projects.md), [Anchor](docs/plugins/anchor.md), [Wiki](docs/plugins/wiki.md), [Scope](docs/plugins/scope.md), [lc](docs/plugins/lc.md), [LSP](docs/plugins/lsp.md), [Syntax](docs/plugins/syntax.md), [Terminal and preview](docs/plugins/terminal-and-preview.md)
+- Plugins: [Keel](docs/plugins/keel.md), [Harbor](docs/plugins/harbor.md), [Projects](docs/plugins/projects.md), [Anchor](docs/plugins/anchor.md), [Wiki](docs/plugins/wiki.md), [Scope](docs/plugins/scope.md), [lc](docs/plugins/lc.md), [LSP](docs/plugins/lsp.md), [Syntax](docs/plugins/syntax.md), [VS Code colours](docs/plugins/vscode.md), [Terminal and preview](docs/plugins/terminal-and-preview.md)
 - [Development](docs/development.md), including architecture, tests, and versioning
 
 ## Platform notes

@@ -20,6 +20,7 @@ plugins/
   lc/               lcclone integration
   lsp/              Language servers for Python and C
   syntax/           Declarative highlighting
+  vscode/           Colorschemes from VS Code's default themes
   glacier/          Terminal
   preview/          Per-filetype preview commands
 docs/               This documentation

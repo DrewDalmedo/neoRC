@@ -14,6 +14,7 @@ require("neo.plugins.syntax").setup()
 require("neo.plugins.lc").setup()
 require("neo.plugins.keel").setup()
 require("neo.plugins.lsp").setup()
+require("neo.plugins.vscode").setup()
 
 require("neo.options")
 require("neo.autocmds")

@@ -1,2 +1,2 @@
 vim.o.background = "dark"
-vim.cmd("color retrobox")
+require("neo.graphical").colorscheme()

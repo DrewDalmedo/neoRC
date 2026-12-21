@@ -1,5 +1,5 @@
 vim.o.background = "dark"
-vim.cmd("color retrobox")
+require("neo.graphical").colorscheme()
 
 -- neoGUI has no animations, so there is nothing to turn off, and it has no
 -- fullscreen setting, so <F11> is left unmapped.

@@ -5,6 +5,16 @@ M.defaults = {
     font_size = 22,
 }
 
+-- The GUIs' colorscheme: retrobox, unless overrides.lua names one. That
+-- one is already applied by then (plugins/vscode does it at startup), so
+-- it is left as it is.
+function M.colorscheme()
+    local ok, cfg = pcall(require, "neo.overrides")
+    local chosen = ok and type(cfg) == "table" and cfg.colorscheme
+    if type(chosen) == "string" and chosen ~= "" then return end
+    vim.cmd("color retrobox")
+end
+
 function M.setup()
     local ok, cfg = pcall(require, "neo.overrides")
     local overrides = (ok and type(cfg) == "table") and cfg.graphical or {}

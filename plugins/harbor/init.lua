@@ -15,8 +15,9 @@
 -- once you've answered.
 --
 -- :Harbor [dir] opens a directory (default: the current file's, with the
--- cursor on it). It also takes over from netrw for :e some/dir, nvim ., and
--- project switches; :Explore and netrw's scp:// editing still work.
+-- cursor on it). It also takes over from netrw, and from the directory
+-- listing Neovim 0.13 has built in, for :e some/dir, nvim ., and project
+-- switches; :Explore and netrw's scp:// editing still work.
 --
 -- Keys in a listing:
 --   <CR>   open the file or directory    g.   show or hide dotfiles
@@ -465,6 +466,15 @@ local function drop_netrw_browsing()
     pcall(api.nvim_del_augroup_by_name, "FileExplorer")
 end
 
+-- Neovim 0.13 lists a directory itself (plugin/dir.lua, filetype
+-- "directory"), which would get to :e dir before the listing here does.
+local function drop_builtin_browsing()
+    -- Said before that plugin loads, it never starts...
+    vim.g.loaded_nvim_dir_plugin = 1
+    -- ...and if it already has, its autocmds go.
+    pcall(api.nvim_del_augroup_by_name, "nvim.dir")
+end
+
 --- opts: show_hidden (default true).
 function M.setup(opts)
     opts = opts or {}
@@ -486,6 +496,7 @@ function M.setup(opts)
         callback = drop_netrw_browsing,
     })
     drop_netrw_browsing()
+    drop_builtin_browsing()
     api.nvim_create_autocmd("BufEnter", {
         group = group,
         nested = true,

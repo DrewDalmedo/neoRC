@@ -27,7 +27,26 @@ jobs:
         with:
           persist-credentials: false
 
+      # The action unpacks the Windows release with unzip, which the Windows
+      # runners no longer have on PATH, so Windows gets the same release
+      # unpacked by PowerShell.
+      - name: Install Neovim (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          NVIM_VERSION: ${{ matrix.nvim }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = Join-Path $env:RUNNER_TEMP "nvim-win64.zip"
+          $dest = Join-Path $env:RUNNER_TEMP "nvim"
+          Invoke-WebRequest -Uri "https://github.com/neovim/neovim/releases/download/$env:NVIM_VERSION/nvim-win64.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dest
+          $bin = Join-Path $dest "nvim-win64\bin"
+          & (Join-Path $bin "nvim.exe") --version
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+
       - name: Install Neovim
+        if: runner.os != 'Windows'
         uses: rhysd/action-setup-vim@febef33995d6649302e9d88dda81e071b68f16a7 # v1.6.1
         with:
           neovim: true
